@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { withPlanLock, deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
+import { exportPlans, previewPlans, restorePlans, withPlanLock, deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
 
 function memory(raw: string | null = null) {
   return {
@@ -140,4 +140,57 @@ test("无 Web Locks 时只读，不尝试无保护写入", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("备份只导出白名单，拒绝损坏、未知版本和主导资产错配", () => {
+  const rows = LESSONS[1].rows;
+  const store = memory(JSON.stringify([{ rows, name: "测试", history: [{...baseline, amountUsd: 76543}], token:"abc" }]));
+  const text = exportPlans(store);
+  expect(text).not.toMatch(/76543|amountUsd|token/);
+  for (const invalid of ["{", text.replace("v1","v2"), text.replace('"leader":"AAPL"', '"leader":"MSFT"'),
+    text.replace('"weight":0.8','"weight":0.7'), text.replace('"name":"测试"', '"name":false'), " ".repeat(2097153)]) {
+    expect(() => previewPlans(store, invalid)).toThrow();
+  }
+  expect(() => previewPlans(memory("{"),text)).toThrow();
+  expect(store.setItem).not.toHaveBeenCalled();
+});
+
+test("恢复保留本机命名，补齐历史，跳过重名，重复导入不写", async () => {
+  vi.stubGlobal("navigator", {locks:{request: (_:string, fn:()=>void) => fn()}});
+  try {
+    const source = memory(), target = memory(), rows = LESSONS[1].rows;
+    savePlan(source, rows, baseline);
+    savePlan(source, LESSONS[0].rows);
+    renamePlan(source, LESSONS[0].rows, "春季");
+    savePlan(source, LESSONS[2].rows);
+    savePlan(target, rows, {...baseline,generatedAt:"2026-01-02T00:00:00.000Z"});
+    renamePlan(target, rows, "春季");
+    const text = exportPlans(source);
+    const preview = previewPlans(target,text);
+    expect(preview.lines.map(line => line.status).join()).toMatch(/新增方案.*跳过重名.*补入 1 条/);
+    await restorePlans(target,preview);
+    const plans = readPlans(target).records;
+    expect(plans).toHaveLength(2);
+    expect(plans[0].name).toBe("春季");
+    expect(plans[0].history[1]).toEqual(baseline);
+    target.setItem.mockClear();
+    await restorePlans(target,previewPlans(target,text));
+    expect(target.setItem).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("预览之后其他标签页写入或存储失败，不覆盖旧记录", async () => {
+  vi.stubGlobal("navigator", {locks:{request: (_:string, fn:()=>void) => fn()}});
+  try {
+    const source = memory(), target = memory();
+    savePlan(source,LESSONS[0].rows);
+    const text = exportPlans(source);
+    const preview = previewPlans(target,text);
+    savePlan(target,LESSONS[1].rows);
+    const old = target.getItem();
+    await expect(restorePlans(target,preview)).rejects.toThrow("已变化");
+    target.setItem.mockImplementation(()=>{throw Error("quota");});
+    await expect(restorePlans(target,previewPlans(target,text))).rejects.toThrow("quota");
+    expect(target.getItem()).toBe(old);
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -45,5 +45,8 @@ export default function LegacyShareCard() {
 
   if (error) return <p role="alert">{error}</p>;
   if (!result) return <p role="status">正在生成分享卡片…</p>;
-  return <ShareCard {...result} />;
+  return <>
+    <p className="mb-3 text-xs leading-5 text-slate-600 print:hidden">旧链接按本次可用行情重新计算，可能与原报告不同。</p>
+    <ShareCard {...result} />
+  </>;
 }

@@ -25,6 +25,7 @@ function Loss({ value, original = false }: { value: number; original?: boolean }
 }
 
 interface Props {
+  leader: string;
   scenarios: Scenario[];
   baseline: Baseline | null;
   ratioOnly: boolean;
@@ -32,7 +33,7 @@ interface Props {
   onClear: () => void;
 }
 
-export default function ScenarioComparison({ scenarios, baseline, ratioOnly, onCompare, onClear }: Props) {
+export default function ScenarioComparison({ leader, scenarios, baseline, ratioOnly, onCompare, onClear }: Props) {
   return (
     <section className="panel scroll-mt-4" id="scenarios" aria-labelledby="scenario-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -54,14 +55,18 @@ export default function ScenarioComparison({ scenarios, baseline, ratioOnly, onC
       <div className="mt-3 divide-y divide-slate-200">
         {scenarios.map(s => {
           const previous = baseline?.scenarios.find(item => item.name === s.name);
+          const halving = s.name === "主导资产腰斩";
+          const changed = halving && baseline && baseline.leader !== leader;
           return (
             <article key={s.name} className="grid items-center gap-2 py-4 sm:grid-cols-[12rem_1fr] sm:gap-5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 sm:block">
                 <h3 className="font-semibold">{s.name}</h3>
                 {!ratioOnly && <p className="text-sm text-slate-600 break-all">{baseline && "当前"}约 ${s.lossUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</p>}
               </div>
-              <div className={baseline ? "grid grid-cols-2 gap-4" : ""}>
-                {baseline && (previous ? <Loss original value={previous.lossPct} /> : <span>无可比数据</span>)}
+              <div className={baseline && !changed ? "grid grid-cols-2 gap-4" : ""}>
+                {halving && <p className="col-span-full mb-1 text-sm text-slate-700">当前冲击对象 · {leader}</p>}
+                {changed && <p className="mb-2 text-sm text-amber-900">原组合冲击对象为 {baseline.leader}，与当前不同，仅展示当前损失。</p>}
+                {baseline && !changed && (previous ? <Loss original value={previous.lossPct} /> : <span>无可比数据</span>)}
                 <Loss value={s.lossPct} />
               </div>
               {notes[s.name] && (

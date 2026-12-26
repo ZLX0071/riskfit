@@ -58,3 +58,15 @@ describe("buildCardData", () => {
     expect(card.shareUrl).toBe("https://riskfit-liard.vercel.app/check");
   });
 });
+
+test("只投影报告时间、样本起止日及来源，兼容没有样本的历史报告", () => {
+  const sample = { start:"2025-01-03", end:"2026-01-02", returns:239, amountUsd:98765 };
+  for (const dataMode of ["live","cache","snapshot"] as const) {
+    const card = buildCardData({ ...ENGINE, dataMode, sample });
+    expect(card.dataMode).toBe(dataMode);
+    expect(card.generatedAt).toBe(ENGINE.generatedAt);
+    expect(card.sample).toEqual({ start:sample.start, end:sample.end });
+    expect(JSON.stringify(card)).not.toMatch(/98765|amountUsd|weight|returns/);
+  }
+  expect(buildCardData(ENGINE)).not.toHaveProperty("sample");
+});

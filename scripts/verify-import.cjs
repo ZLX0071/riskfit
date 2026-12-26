@@ -21,7 +21,7 @@ module.exports = async function verifyImport(browser,base,width) {
   };
   const dialog=page.getByRole("dialog",{name:"导入持仓"});
   const raw=page.getByLabel("粘贴或修改表格");
-  const file=page.locator('input[type=file]');
+  const file=dialog.locator('input[type=file]');
   const amount=s=>page.getByLabel(s+" 美元市值",{exact:true});
   const check=async (label,locator=dialog)=>{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label);

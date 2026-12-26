@@ -6,6 +6,7 @@ import { withPlanLock, planWriteError, deletePlan, LESSONS, LIBRARY_KEY, readPla
 
 import { captureHistory } from "@/lib/engine/history";
 import type { EngineOutput, SimulationData } from "@/lib/types";
+import LibraryBackup from "./LibraryBackup";
 import HistoryComparison from "./HistoryComparison";
 
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2 });
@@ -139,6 +140,7 @@ export function PortfolioLibrary({ onLoad }: { onLoad: (rows: Allocation) => voi
           </ul>
         </div>
       )}
+      <LibraryBackup composition={composition} plans={plans} refresh={refreshPlans} />
       {warning && <p role="status" className="mt-3 text-sm text-amber-900">{warning}</p>}
     </section>
   );
@@ -147,15 +149,19 @@ export function PortfolioLibrary({ onLoad }: { onLoad: (rows: Allocation) => voi
 export function SavePortfolio({ rows, engine, simulation, simulated = false }: { rows: Allocation; engine: EngineOutput; simulation?: SimulationData; simulated?: boolean }) {
   const { plans, warning } = usePlans();
   const snapshot = captureHistory(engine, simulated);
-  const [feedback, setFeedback] = useState<{ key: string; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ key: string; message: string; requires?: "plan" | "history" } | null>(null);
   const key = JSON.stringify(rows.map(({ symbol, weight }) => [symbol, weight]));
+  const savedPlan = plans.find(plan => samePlan(plan.rows,rows));
+  const savedHistory = savedPlan?.history.some(h => h.generatedAt === snapshot.generatedAt && h.simulated === simulated);
+  const relevant = feedback?.key === key && (!feedback.requires ||
+    (feedback.requires === "history" ? savedHistory : savedPlan));
   async function save(freeze: boolean) {
     try {
-      const expected = plans.find(p => samePlan(p.rows, rows));
+      const expected = savedPlan;
       const status = await withPlanLock(localStorage, expected, () =>
         savePlan(localStorage, rows, freeze ? snapshot : undefined));
       if (status === "saved") refreshPlans();
-      setFeedback({ key, message: {
+      setFeedback({ key, requires: status === "invalid" ? undefined : freeze ? "history" : "plan", message: {
         saved: freeze ? "已冻结本次结果，可在持仓页命名。" : "已保存，可在持仓页载入。",
         duplicate: freeze ? "这份基线已保存。" : "这组权重已保存在本机。",
         invalid: "权重无效，无法保存。",
@@ -175,10 +181,13 @@ export function SavePortfolio({ rows, engine, simulation, simulated = false }: {
         </button>
       </div>
       <p role="status" className="mt-1 text-xs leading-5 text-slate-600">
-        {feedback?.key === key ? feedback.message : "基线会同时保存权重与风险摘要，供下次对照。仅存本机，不含市值，可在持仓页命名。"}
+        {relevant ? feedback.message : "基线会同时保存权重与风险摘要，供下次对照。仅存本机，不含市值，可在持仓页命名。"}
       </p>
       {warning && <p className="text-amber-900">{warning}</p>}
-      {!simulated && <HistoryComparison engine={engine} simulation={simulation} composition={composition} plans={plans} current={snapshot} allocation={rows} refresh={refreshPlans} />}
+      {!simulated && <HistoryComparison engine={engine} simulation={simulation} composition={composition} plans={plans} current={snapshot} allocation={rows} refresh={()=>{
+        refreshPlans();
+        setFeedback({key,message:"已删除这条基线，方案权重仍保留。",requires:"plan"});
+      }} />}
     </div>
   );
 }

@@ -11,12 +11,16 @@ export type HistorySnapshot = Pick<EngineOutput, "generatedAt" | "dataMode" | "s
     scenarios: { name: string; lossPct: number }[];
   };
 
-export function captureHistory(engine: EngineOutput, simulated: boolean): HistorySnapshot {
-  const { generatedAt, dataMode, sample, attribution, positions, scenarios, metrics } = engine;
-  const { annualVol, maxDrawdown, var95Pct, topWeight } = metrics;
-  const leader = attribution?.length
+export function stressLeader({attribution,positions}: EngineOutput) {
+  return attribution?.length
     ? attribution.reduce((a, b) => b.weight > a.weight ? b : a).symbol
     : positions.reduce((a, b) => b.amountUsd > a.amountUsd ? b : a).symbol;
+}
+
+export function captureHistory(engine: EngineOutput, simulated: boolean): HistorySnapshot {
+  const { generatedAt, dataMode, sample, scenarios, metrics } = engine;
+  const { annualVol, maxDrawdown, var95Pct, topWeight } = metrics;
+  const leader = stressLeader(engine);
   return {
     generatedAt, dataMode, simulated, score: engine.score.total,
     annualVol, maxDrawdown, var95Pct, topWeight, leader,

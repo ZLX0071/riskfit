@@ -1,8 +1,10 @@
+import { stressLeader } from "@/lib/engine/history";
 import type { EngineOutput } from "@/lib/types";
 
 // 比较仅留在当前页面，不保留持仓市值、美元损失或报告全文。
 export function captureBaseline(engine: EngineOutput) {
   return {
+    leader: stressLeader(engine),
     symbols: engine.correlation.symbols,
     sample: engine.sample,
     dataMode: engine.dataMode,

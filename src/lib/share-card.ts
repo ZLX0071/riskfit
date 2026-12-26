@@ -1,4 +1,4 @@
-// 分享卡片数据装配。隐私铁律：只输出百分比与资产名，金额（amountUsd/var95Usd）绝不进入卡片。
+// 分享卡片数据装配。隐私铁律：仅投影评分、指标比例、资产名及行情口径，金额（amountUsd/var95Usd）绝不进入卡片。
 import { ASSET_CATALOG } from "@/lib/assets";
 import type { EngineOutput } from "@/lib/types";
 
@@ -8,6 +8,8 @@ export interface CardData {
   holdings: { symbol: string; name: string }[];
   shareUrl: string;
   dataMode: EngineOutput["dataMode"];
+  generatedAt?: string;
+  sample?: { start: string; end: string };
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
@@ -26,5 +28,7 @@ export function buildCardData(engine: EngineOutput): CardData {
     })),
     shareUrl: "https://riskfit-liard.vercel.app/check",
     dataMode: engine.dataMode,
+    generatedAt: engine.generatedAt,
+    ...(engine.sample && { sample: { start: engine.sample.start, end: engine.sample.end } }),
   };
 }

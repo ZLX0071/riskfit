@@ -2,6 +2,7 @@
 
 import { Allocation, Attribution } from "./RiskBreakdown";
 import SimulationLab from "./SimulationLab";
+import { stressLeader } from "@/lib/engine/history";
 import { SavePortfolio } from "./PortfolioLibrary";
 import type { AiReport, EngineOutput, SimulationData } from "@/lib/types";
 import ScenarioComparison from "./ScenarioComparison";
@@ -19,24 +20,28 @@ interface Props {
   engine: EngineOutput;
   ai: AiReport;
   simulation?: SimulationData;
+  example?: boolean;
   ratioOnly: boolean;
   baseline: Baseline | null;
   onCompare: () => void;
   onClear: () => void;
 }
 
-export default function ReportView({ engine, ai, baseline, onCompare, onClear, simulation, ratioOnly }: Props) {
+export default function ReportView({ engine, example, ai, baseline, onCompare, onClear, simulation, ratioOnly }: Props) {
   const [tab, setTab] = useState("风险总览");
   const rows = engine.attribution;
   const top = rows?.slice().sort((a,b) => (b.contribution ?? 0) - (a.contribution ?? 0))[0];
   const m = engine.metrics;
   const dialog = useRef<HTMLDialogElement>(null);
+  const [opening, setOpening] = useState(0);
   const [qr, setQr] = useState("");
   const [failed, setFailed] = useState(false);
   const card = buildCardData(engine);
   const openShareCard = async () => {
     track("share_card_open", { score: engine.score.total, positions: engine.positions.length });
+    setOpening(n=>n+1);
     dialog.current?.showModal();
+    if (dialog.current) dialog.current.scrollTop = 0;
     setFailed(false);
     try {
       const QRCode = (await import("qrcode")).default;
@@ -49,7 +54,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear, s
   return (
     <div className="space-y-6">
       <dialog ref={dialog} aria-label="分享卡片" className="m-auto w-96 max-w-[94vw] rounded-3xl p-4 share-dialog backdrop:bg-slate-950">
-        {qr ? <ShareCard card={card} qr={qr} /> : <p role="status">{failed ? "生成失败，请关闭重试" : "正在生成卡片…"}</p>}
+        {qr ? <ShareCard key={opening} example={example} card={card} qr={qr} /> : <p role="status">{failed ? "生成失败，请关闭重试" : "正在生成卡片…"}</p>}
         <button className="mt-4 w-full py-2 text-emerald-800 print:hidden" onClick={() => dialog.current?.close()}>关闭</button>
       </dialog>
       <header>
@@ -164,7 +169,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear, s
         </table>
       </details>
 
-      <ScenarioComparison ratioOnly={ratioOnly} scenarios={engine.scenarios} baseline={baseline} onCompare={onCompare} onClear={onClear} />
+      <ScenarioComparison leader={stressLeader(engine)} ratioOnly={ratioOnly} scenarios={engine.scenarios} baseline={baseline} onCompare={onCompare} onClear={onClear} />
 
       {/* 相关性 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

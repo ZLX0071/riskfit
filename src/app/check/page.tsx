@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { normalizePositions } from "@/lib/api/positions";
 import { EXAMPLE_POSITIONS } from "@/lib/example";
 import { useSearchParams } from "next/navigation";
+import { LESSONS } from "@/lib/portfolio-library";
 import { PortfolioLibrary } from "@/components/PortfolioLibrary";
 import { Allocation } from "@/components/RiskBreakdown";
 import type { Allocation as Plan } from "@/lib/portfolio-library";
@@ -29,11 +30,17 @@ function CheckFlow() {
   const [report, setReport] = useState<{ engine: EngineOutput; ai: AiReport; simulation?: SimulationData } | null>(null);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryable, setRetryable] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const request = useRef<AbortController | null>(null);
   const [step, setStep] = useState(0);
   const autoRan = useRef(false);
   const scrollTracked = useRef(false);
 
   const run = useCallback(async (list: Holding[], ratioOnly = false) => {
+    if (request.current) return;
+    setRetryable(false);
+    setCancelled(false);
     const parsed = normalizePositions(list);
     if (!parsed.ok) {
       setError(parsed.error);
@@ -45,32 +52,56 @@ function CheckFlow() {
     setMode("loading");
     setStep(0);
     scrollTracked.current = false;
-    const timer = setInterval(() => setStep((s) => Math.min(2, s + 1)), 700);
+    const controller = new AbortController();
+    request.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 125000);
+    let canRetry = true;
     track("portfolio_submitted", { positions: list.length, hasCrypto: list.some((h) => findAsset(h.symbol)?.type === "CRYPTO") });
     const started = Date.now();
     try {
       const res = await fetch("/api/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(125000),
+        signal: controller.signal,
         body: JSON.stringify({ positions: parsed.positions, view: ratioOnly ? "weights" : undefined }),
       });
+      if (request.current !== controller) return;
       if (!res.ok) {
+        canRetry = res.status >= 500 || res.status === 408;
         const body = await res.json().catch(() => ({ error: "服务暂时不可用" }));
         throw new Error(body.error ?? `HTTP ${res.status}`);
       }
       const body = (await res.json()) as { engine: EngineOutput; ai: AiReport };
+      if (request.current !== controller) return;
       track("report_completed", { score: body.engine.score.total, ms: Date.now() - started });
       setReport(body);
       setMode("report");
     } catch (e) {
+      if (request.current !== controller) return;
+      setRetryable(canRetry);
       track("report_failed", { stage: "request" });
       setError(e instanceof Error && !(e instanceof TypeError || e instanceof DOMException) ? e.message : "网络连接失败或超时，请重试");
       setMode("edit");
     } finally {
-      clearInterval(timer);
+      clearTimeout(timeout);
+      if (request.current === controller) request.current = null;
     }
   }, []);
+
+  const cancel = useCallback(() => {
+    const active = request.current;
+    request.current = null;
+    active?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "loading") return;
+    const timer = setInterval(() => setStep(s => Math.min(2, s + 1)), 700);
+    return () => {
+      clearInterval(timer);
+      cancel();
+    };
+  }, [mode, cancel]);
 
   // 兼容旧链接，读取后清除地址栏参数。
   useEffect(() => {
@@ -103,8 +134,13 @@ function CheckFlow() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [mode]);
 
-  const toggle = (symbol: string) => {
+  function clearNotice() {
+    setCancelled(false);
     setError(null);
+  }
+
+  const toggle = (symbol: string) => {
+    clearNotice();
     setHoldings((prev) =>
       prev.some((h) => h.symbol === symbol) ? prev.filter((h) => h.symbol !== symbol) : [...prev, { symbol, amountUsd: "" }],
     );
@@ -137,10 +173,14 @@ function CheckFlow() {
             {label}
           </div>
         ))}
+        <button type="button" className="min-h-11 rounded-xl border border-emerald-800 px-4 font-semibold text-emerald-900"
+          onClick={() => {cancel(); setCancelled(true); setMode("edit");}}>取消等待</button>
       </div>
     );
   }
 
+  // Edits replace the draft array. Do not infer example status from equal amounts.
+  const example = plan ? LESSONS.some(item => item.rows === plan) : holdings === EXAMPLE_POSITIONS;
   const loaded = plan && positionsFromWeights(plan, total ? Number(total) : undefined);
   const validation = loaded && normalizePositions(loaded);
   return (
@@ -151,7 +191,10 @@ function CheckFlow() {
             <button className="text-emerald-800" onClick={edit}>← 修改持仓</button>
             <button className="text-sm text-slate-600" onClick={() => {setHoldings([]); setBaseline(null); setPlan(null); setTotal(""); edit();}}>新建组合</button>
           </div>
-          <ReportView engine={report.engine} ai={report.ai} baseline={baseline} simulation={report.simulation} ratioOnly={!!plan && !total}
+          {example && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-950">
+            {plan ? "教学示例 · 使用示例权重" : "教学示例 · 使用虚构持仓"}
+          </p>}
+          <ReportView example={example} engine={report.engine} ai={report.ai} baseline={baseline} simulation={report.simulation} ratioOnly={!!plan && !total}
             onCompare={() => {setBaseline(captureBaseline(report.engine)); edit();}}
             onClear={() => setBaseline(null)} />
         </>
@@ -167,7 +210,15 @@ function CheckFlow() {
               <button className="py-1 font-semibold underline" onClick={() => setBaseline(null)}>取消比较</button>
             </div>
           )}
-          {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
+          {cancelled && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+            已停止等待，保留当前输入。已发出的请求仍可能计入使用次数。
+          </p>}
+          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 p-4 text-red-800">
+            <p>{error}</p>
+            {retryable && <button type="button" className="min-h-11 rounded-xl bg-white px-4 font-semibold text-red-900"
+              onClick={()=>void run(loaded ?? holdings, !!plan && !total)}>重新体检</button>}
+          </div>}
+          {!plan && example && <p className="text-sm font-medium text-emerald-900">当前为虚构示例持仓，可直接修改。</p>}
           {plan && loaded ? (
             <div className="grid items-start gap-5 md:grid-cols-2">
               <Allocation rows={plan.map(row => ({...row, contribution:null}))} />
@@ -176,22 +227,22 @@ function CheckFlow() {
                 <p className="text-sm leading-6 text-slate-700">默认只显示百分比。需要估算美元损失时，可填写本次组合市值。金额不会保存到方案中。</p>
                 <label className="block text-sm">组合市值（美元，选填）
                   <input className="mt-2 w-full" type="number" inputMode="decimal" min="0" step="any"
-                    value={total} onChange={e=>{setTotal(e.target.value); setError(null);}} placeholder="留空只看比例"/>
+                    value={total} onChange={e=>{setTotal(e.target.value); clearNotice();}} placeholder="留空只看比例"/>
                 </label>
                 {validation && !validation.ok && <p role="alert" className="text-sm text-red-700">{validation.error}</p>}
                 <button className="primary w-full" disabled={!validation?.ok} onClick={()=>void run(loaded,!total)}>开始体检 →</button>
-                <button className="w-full py-2 text-sm text-emerald-800" onClick={()=>{setPlan(null);setTotal("");setError(null);}}>返回持仓管理</button>
+                <button className="w-full py-2 text-sm text-emerald-800" onClick={()=>{setPlan(null);setTotal("");clearNotice();}}>返回持仓管理</button>
               </section>
             </div>
           ) : (
             <>
-              <PortfolioLibrary onLoad={rows=>{setPlan(rows);setTotal("");setError(null);window.scrollTo(0,0);}} />
+              <PortfolioLibrary onLoad={rows=>{setPlan(rows);setTotal("");clearNotice();window.scrollTo(0,0);}} />
               <PositionEditor
                 holdings={holdings}
                 onToggle={toggle}
-                onAmount={(symbol, amount) => {setError(null); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
+                onAmount={(symbol, amount) => {clearNotice(); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
                 onManualAdd={manualAdd}
-                onBatch={rows=>{ setError(null); setHoldings(rows); }}
+                onBatch={rows=>{ clearNotice(); setHoldings(rows); }}
                 onSubmit={() => void run(holdings)}
               />
             </>

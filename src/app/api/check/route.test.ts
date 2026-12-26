@@ -85,7 +85,7 @@ test("旧分享投影不包含原始或推算金额、叙述、持仓参数", as
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     const card = await res.json();
-    expect(Object.keys(card).sort()).toEqual(["dataMode", "holdings", "rows", "score", "shareUrl"]);
+    expect(Object.keys(card).sort()).toEqual(["dataMode", "generatedAt", "holdings", "rows", "sample", "score", "shareUrl"]);
     expect(card.shareUrl).toBe("https://riskfit-liard.vercel.app/check");
     expect(JSON.stringify(card)).not.toMatch(/76543|23456|Usd|\$|[?#]/);
     expect(network).not.toHaveBeenCalled();

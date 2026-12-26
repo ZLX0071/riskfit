@@ -469,6 +469,8 @@ async function main() {
     const base = "http://127.0.0.1:"+server.address().port;
     for (const width of [390,1440,320]) await require("./verify-import.cjs")(browser,base,width);
     if (!process.env.QA_IMPORT_ONLY) {
+      for (const width of [390,1440,320]) await require("./verify-recovery.cjs")(browser,base,width);
+      for (const width of [390,1440,320]) await require("./verify-cycle.cjs")(browser,base,width);
       for (const width of [390,1440,320]) await exercise(browser,base,width);
     }
   } finally {

@@ -54,8 +54,11 @@ function validName(input: unknown): input is string {
 }
 
 export function readPlans(store: Store): { records: Plan[]; damaged: boolean } {
+  return parsePlans(store.getItem(LIBRARY_KEY));
+}
+
+function parsePlans(raw: string | null): { records: Plan[]; damaged: boolean } {
   const records: Plan[] = [];
-  const raw = store.getItem(LIBRARY_KEY);
   if (raw === null) return { records, damaged: false };
   let data: unknown;
   try {
@@ -168,4 +171,66 @@ export function deletePlan(store: Store, target: Allocation, expected?: Plan): A
   const remaining = records.filter(p => p !== current);
   write(store, remaining);
   return remaining.map(p => p.rows);
+}
+
+const FORMAT = "riskfit.plans.v1";
+export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+
+function validatedPlans(data: unknown) {
+  if (!Array.isArray(data) || !data.length || data.some(p =>
+    typeof p?.name !== "string" || !Array.isArray(p.history) || !Array.isArray(p.rows))) {
+    throw new PlanConflict("备份为空或格式错误。");
+  }
+  const { records, damaged } = parsePlans(JSON.stringify(data));
+  if (damaged || records.some(plan => {
+    const largest = plan.rows.reduce((a,b) => a.weight >= b.weight ? a : b);
+    return plan.history.some(h => h.leader !== largest.symbol || Math.abs(h.topWeight - largest.weight) > 1e-10);
+  })) throw new PlanConflict("备份含重复方案、无效权重或异常基线，未导入。");
+  return records;
+}
+
+export function exportPlans(store: Store) {
+  const { records, damaged } = readPlans(store);
+  if (damaged) throw new PlanConflict("本机记录不完整，请先核对。");
+  const text = JSON.stringify({ format: FORMAT, plans: validatedPlans(records) });
+  if (new TextEncoder().encode(text).length > MAX_BACKUP_BYTES) throw new PlanConflict("备份超过 2 MB。");
+  return text;
+}
+
+export function previewPlans(store: Store, text: string) {
+  if (new TextEncoder().encode(text).length > MAX_BACKUP_BYTES) throw new PlanConflict("备份超过 2 MB。");
+  const data = JSON.parse(text);
+  if (data?.format !== FORMAT) throw new PlanConflict("无法识别备份版本。");
+  const incoming = validatedPlans(data.plans);
+  const expected = store.getItem(LIBRARY_KEY);
+  const { records, damaged } = parsePlans(expected);
+  if (damaged) throw new PlanConflict("本机记录不完整，请先核对。");
+  let changed = false;
+  const lines = incoming.map(plan => {
+    const line = (status: string) => ({ name: plan.name, rows: plan.rows, status });
+    const local = records.find(p => samePlan(p.rows, plan.rows));
+    if (local) {
+      const extra = plan.history.filter(h => !local.history.some(old => sameReport(old, h)));
+      if (extra.length) {
+        changed = true;
+        local.history.push(...extra);
+        local.history.sort((a,b) => b.generatedAt.localeCompare(a.generatedAt));
+      }
+      return line("保留本机方案" + (extra.length ? "，补入 " + extra.length + " 条基线" : "，无新增"));
+    }
+    if (plan.name && records.some(p => p.name.toLowerCase() === plan.name.toLowerCase())) {
+      return line("跳过重名方案");
+    }
+    changed = true;
+    records.push(plan);
+    return line("新增方案及 " + plan.history.length + " 条基线");
+  });
+  return { expected, records, lines, changed };
+}
+
+export function restorePlans(store: Store, preview: ReturnType<typeof previewPlans>) {
+  return withPlanLock(store, undefined, () => {
+    if (store.getItem(LIBRARY_KEY) !== preview.expected) throw new PlanConflict("本机方案已变化，请重新选择备份。");
+    if (preview.changed) write(store, preview.records);
+  });
 }

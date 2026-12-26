@@ -31,6 +31,7 @@ export default function PositionEditor({ holdings, onToggle, onAmount, onManualA
   const [importing,setImporting] = useState(false);
   const [marked,setMarked] = useState<string[] | null>(null);
   const [undo,setUndo] = useState<{before:Holding[]; after:Holding[]; note:string} | null>(null);
+  const catalog = useRef<HTMLElement>(null);
   const editor = useRef<HTMLElement>(null);
 
   function apply(rows: Holding[], note:string) {
@@ -54,8 +55,17 @@ export default function PositionEditor({ holdings, onToggle, onAmount, onManualA
     {importing && <HoldingImport holdings={holdings} onClose={()=>setImporting(false)}
       onApply={rows=>apply(rows,"已导入，尚未提交体检。")} />}
     <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
-      <section className="panel">
-        <h2>选择资产</h2>
+      <section ref={catalog} tabIndex={-1} className="panel">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-white md:static">
+          <h2>选择资产</h2>
+          <button type="button" className="min-h-11 text-sm font-semibold text-emerald-800 disabled:text-slate-500 md:hidden"
+            disabled={!holdings.length} onClick={()=>{
+              const target = holdings.find(item => !Number(item.amountUsd) || Number(item.amountUsd) < 0) ?? holdings[0];
+              const input = document.getElementById(target.symbol);
+              input?.focus({preventScroll:true});
+              input?.scrollIntoView({block:"center"});
+            }}>去填市值（{selected.size}）↓</button>
+        </div>
         {Object.entries(markets).map(([type, name]) => (
           <fieldset key={type} className="mt-5">
             <legend className="mb-2 text-xs font-medium text-slate-600">{name}</legend>
@@ -88,6 +98,8 @@ export default function PositionEditor({ holdings, onToggle, onAmount, onManualA
           <h2>持仓市值</h2><span aria-live="polite" className="text-sm text-emerald-800">已选 {selected.size} / 8</span>
         </div>
         <p className="mt-2 text-sm text-slate-600">按当前市价折算成美元（USD），可输入小数。</p>
+        <button type="button" className="min-h-11 text-sm font-semibold text-emerald-800 md:hidden"
+          onClick={()=>{catalog.current?.focus({preventScroll:true});catalog.current?.scrollIntoView({block:"start"});}}>↑ 返回选择资产</button>
         {undo && undo.after===holdings && <div role="status" className="mt-3 flex flex-wrap items-center justify-between rounded-xl bg-emerald-50 px-3 text-sm text-emerald-950">
           <span>{undo.note}</span>
           <button type="button" className="min-h-11 font-semibold underline" onClick={()=>{
