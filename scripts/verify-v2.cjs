@@ -466,7 +466,11 @@ async function main() {
   let browser;
   try {
     browser = await chromium.launch({channel:"chrome"});
-    for (const width of [390,1440,320]) await exercise(browser,"http://127.0.0.1:"+server.address().port,width);
+    const base = "http://127.0.0.1:"+server.address().port;
+    for (const width of [390,1440,320]) await require("./verify-import.cjs")(browser,base,width);
+    if (!process.env.QA_IMPORT_ONLY) {
+      for (const width of [390,1440,320]) await exercise(browser,base,width);
+    }
   } finally {
     await browser?.close();
     server.close();

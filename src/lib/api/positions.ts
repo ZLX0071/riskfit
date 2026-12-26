@@ -9,6 +9,13 @@ export type NormalizeResult =
   | { ok: false; error: string };
 
 export function normalizePositions(raw: unknown): NormalizeResult {
+  const result = normalizeHoldingRows(raw);
+  if (result.ok && result.positions.length < 2) return { ok: false, error: "至少需要 2 个持仓才能做组合体检" };
+  return result;
+}
+
+// 编辑中的持仓允许为空或仅有一项；提交体检时仍由 normalizePositions 限制下限。
+export function normalizeHoldingRows(raw: unknown): NormalizeResult {
   const list = Array.isArray(raw) ? raw : [];
   const merged = new Map<string, Position>();
   let total = 0;
@@ -32,7 +39,6 @@ export function normalizePositions(raw: unknown): NormalizeResult {
     });
   }
   const positions = [...merged.values()];
-  if (positions.length < 2) return { ok: false, error: "至少需要 2 个持仓才能做组合体检" };
   if (positions.length > 8) return { ok: false, error: "最多支持 8 个持仓" };
   return { ok: true, positions };
 }

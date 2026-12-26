@@ -191,6 +191,7 @@ function CheckFlow() {
                 onToggle={toggle}
                 onAmount={(symbol, amount) => {setError(null); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
                 onManualAdd={manualAdd}
+                onBatch={rows=>{ setError(null); setHoldings(rows); }}
                 onSubmit={() => void run(holdings)}
               />
             </>

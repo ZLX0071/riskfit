@@ -1,0 +1,142 @@
+// Run from verify-v2.cjs against its loopback-only snapshot server.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+
+module.exports = async function verifyImport(browser,base,width) {
+  const page = await browser.newPage({viewport:{width,height:width===320?640:900},hasTouch:width===390});
+  page.setDefaultTimeout(7500);
+  const errors=[],requests=[],logs=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.on("console",m=>logs.push(m.text()));
+  await page.route("**/*",r=>{
+    const req=r.request();
+    requests.push([req.url(),req.postData()]);
+    if(!req.url().startsWith(base+"/")) {errors.push("external");return r.abort();}
+    if(req.url().includes("/_vercel/"))return r.fulfill({contentType:"application/javascript",body:""});
+    return r.continue();
+  });
+  const click=async name=>{
+    const button=page.getByRole("button",{name,exact:true});
+    if(width===390) await button.tap(); else await button.click();
+  };
+  const dialog=page.getByRole("dialog",{name:"导入持仓"});
+  const raw=page.getByLabel("粘贴或修改表格");
+  const file=page.locator('input[type=file]');
+  const amount=s=>page.getByLabel(s+" 美元市值",{exact:true});
+  const check=async (label,locator=dialog)=>{
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label);
+    assert(await locator.evaluate(el=>el.scrollWidth<=el.clientWidth),label);
+    if(process.env.QA_SCREENSHOTS) await locator.screenshot({path:width+"-import-"+label+".png"});
+  };
+  const upload=(name,data)=>file.setInputFiles({name,mimeType:"text/csv",buffer:Buffer.from(data)});
+  const csv='\uFEFFsymbol,amountUsd\r\naapl,"1,200.35"\r\nBTC,65432.19\r\nAAPL,10';
+  const seen=text=>dialog.getByText(text).first().waitFor();
+  await page.goto(base+"/check",{waitUntil:"networkidle"});
+  const start=requests.length;
+  await page.locator(".asset").filter({hasText:"MSFT"}).click();
+  await amount("MSFT").fill("70");
+  await page.locator(".asset").filter({hasText:"AAPL"}).click();
+  await click("导入持仓");
+  const download=page.waitForEvent("download");
+  await dialog.getByText("下载示例模板").click();
+  const template=await download;
+  assert.match(await fs.readFile(await template.path(),"utf8"),/资产代码,美元市值/);
+  // Hold one read until a second file has been previewed. The older promise
+  // must never replace newer input, including after dismissing the dialog.
+  await page.evaluate(()=>{
+    const read=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=function(){
+      if(this.name!=="delayed.csv")return read.call(this);
+      return new Promise(resolve=>{window.releaseRead=()=>resolve(read.call(this));});
+    };
+  });
+  await upload("delayed.csv","SPY,123");
+  await seen("正在本机读取");
+  await upload("new.tsv","BTC\t15");
+  await click("查看预览");
+  await page.evaluate(()=>window.releaseRead());
+  await click("返回修改");
+  assert.equal(await raw.inputValue(),"BTC\t15");
+  await upload("delayed.csv","SPY,123");
+  await seen("正在本机读取");
+  await click("取消");
+  await click("导入持仓");
+  await raw.fill("ETH,20");
+  await page.evaluate(()=>window.releaseRead());
+  await click("查看预览");
+  await seen("ETH");
+  await click("返回修改");
+  assert.equal(await raw.inputValue(),"ETH,20");
+  await upload("private-fixture.xlsx",csv);
+  await seen(/请选择 CSV/);
+  await upload("empty.csv","");
+  await seen("文件为空");
+  await upload("bad.csv",[0xff,0xfe]);
+  await seen("无法读取文件");
+  await upload("big.csv","a".repeat(65537));
+  await seen("文件超过");
+  await upload("private-fixture.csv","AAPL,100\nBTC,=1+1\nMSFT,HK$25");
+  await seen("第 2 行");
+  await seen("第 3 行");
+  assert(await dialog.getByRole("button",{name:"查看预览"}).isDisabled());
+  await check("invalid");
+  await page.keyboard.press("Escape");
+  assert.equal(await amount("MSFT").inputValue(),"70");
+  await click("导入持仓");
+  assert.equal(await raw.inputValue(),"");
+  await upload("private-fixture.csv",csv);
+  await click("查看预览");
+  await seen("重复代码已合计");
+  assert.match(await dialog.innerText(),/保留[\s\S]*更新[\s\S]*新增/);
+  await check("preview");
+  await click("应用到持仓");
+  assert.equal(await amount("BTC").inputValue(),"65432.19");
+  assert.equal(await amount("AAPL").inputValue(),"1210.35");
+  await click("撤销");
+  assert.equal(await amount("AAPL").inputValue(),"");
+  assert.equal(await amount("BTC").count(),0);
+  await click("导入持仓");
+  await raw.fill("资产代码\t美元市值\nBTC\t65432.19\nAAPL\t1210.35");
+  await click("查看预览");
+  await click("替换整组");
+  await seen("移除");
+  await check("replace");
+  await click("返回修改");
+  await click("查看预览");
+  await click("确认替换");
+  assert.equal(await amount("MSFT").count(),0);
+  await click("批量管理");
+  await page.getByRole("checkbox",{name:"选择 BTC"}).check();
+  await check("batch",page.getByRole("region",{name:"持仓市值"}));
+  await click("移除选中（1）");
+  assert.equal(await amount("BTC").count(),0);
+  await click("撤销");
+  await click("批量管理");
+  await click("全选");
+  await click("移除选中（2）");
+  assert.equal(await page.getByRole("spinbutton").count(),0);
+  await click("撤销");
+  await amount("AAPL").fill("222.22");
+  assert.equal(await page.getByRole("button",{name:"撤销"}).count(),0);
+  await click("导入持仓");
+  await raw.fill("MSFT,1\nETH,1\nTSLA,1\nGOOGL,1\nNVDA,1\nAMZN,1\nSPY,1");
+  await click("查看预览");
+  await seen("合并后超过");
+  assert(await dialog.getByRole("button",{name:"应用到持仓"}).isDisabled());
+  await click("取消");
+  assert.equal(await amount("AAPL").inputValue(),"222.22");
+  const marker=/private-fixture|65432|1210\.35|222\.22/;
+  assert.doesNotMatch(JSON.stringify([requests.slice(start),logs,page.url(),await page.evaluate(()=>[localStorage,sessionStorage])]),marker);
+  assert(!requests.some(([url])=>url.endsWith("/api/check")));
+  const payload=page.waitForRequest(base+"/api/check");
+  await click("开始体检 →");
+  assert.deepEqual((await payload).postDataJSON(),{positions:[
+    {symbol:"BTC",amountUsd:65432.19,type:"CRYPTO"},{symbol:"AAPL",amountUsd:222.22,type:"US"},
+  ]});
+  await page.getByText("组合风险报告").waitFor();
+  assert.doesNotMatch(JSON.stringify([logs,page.url(),await page.evaluate(()=>[localStorage,sessionStorage])]),marker);
+  assert.equal(requests.filter(([url])=>url.endsWith("/api/check")).length,1);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log(width,"import and bulk management PASS");
+};
