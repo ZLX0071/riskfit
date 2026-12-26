@@ -32,6 +32,10 @@ export async function generateReport(engine: EngineOutput, opts: GenerateOpts = 
   const extra: Record<string, unknown> =
     baseUrl.includes("dashscope") ? { enable_thinking: false } : {};
 
+  const deepseek = /^deepseek-v4\.1(?:-|$)/i.test(model);
+  const instructions = deepseek
+    ? system + "\n本次采用定性解读。数值已由图表展示，不写任何数字、百分比、序号或含数字的代码。不提任何指数名称或代码，使用中文资产类别。只评述数据支持的事实，禁止推断单项资产的波动贡献。riskPoints 和 selfChecks 各严格三条。直接返回 JSON 对象。"
+    : system;
   const deadline = AbortSignal.timeout(30_000);
   for (let i = 0; i < attempts && !deadline.aborted; i++) {
     try {
@@ -44,8 +48,9 @@ export async function generateReport(engine: EngineOutput, opts: GenerateOpts = 
           model,
           temperature: 0.2,
           ...extra,
+          ...(deepseek ? { thinking: { type: "disabled" }, response_format: { type: "json_object" } } : {}),
           messages: [
-            { role: "system", content: system },
+            { role: "system", content: instructions },
             { role: "user", content: user },
           ],
         }),
@@ -58,8 +63,8 @@ export async function generateReport(engine: EngineOutput, opts: GenerateOpts = 
       const parsed = JSON.parse(content) as Record<string, unknown>;
       const report: AiReport = {
         summary: typeof parsed.summary === "string" ? parsed.summary : "",
-        riskPoints: Array.isArray(parsed.riskPoints) ? parsed.riskPoints : [],
-        selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
+        riskPoints: Array.isArray(parsed.riskPoints) ? parsed.riskPoints.slice(0, deepseek ? 3 : undefined) : [],
+        selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks.slice(0, deepseek ? 3 : undefined) : [],
         source: "llm",
       };
       if (validateNumbers(report, engine)) return report;

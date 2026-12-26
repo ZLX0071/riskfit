@@ -141,3 +141,24 @@ test("DeepSeek 网关只接收标的和指标，拒绝授权时不重试", async
   expect(request.body).not.toMatch(/amountUsd|lossUsd|var95Usd|40000|25000|2193|20616|35980|22290/);
   expect(request.body).toContain("0700.HK");
 });
+
+test("DeepSeek 4.1 请求结构化解读，异常数字仍被拒绝", async () => {
+  const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    return Response.json({choices:[{message:{content:JSON.stringify({
+      summary:"风险为987654321%", riskPoints:["甲","乙","丙"], selfChecks:["一","二","三"]
+    })}}]});
+  });
+  const result = await generateReport(ENGINE, {apiKey:"test", model:"deepseek-v4.1-flash", fetchImpl, maxAttempts:1});
+  expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toMatchObject({
+    thinking:{type:"disabled"}, response_format:{type:"json_object"}
+  });
+  expect(result.source).toBe("template");
+});
+
+test("DeepSeek 多返回一项时只展示前三项并校验展示内容", async () => {
+  const fetchImpl = async () => llmResponse({
+    ...VALID, riskPoints: [...VALID.riskPoints, "额外说明"], selfChecks: [...VALID.selfChecks, "额外问题"],
+  });
+  const report = await generateReport(ENGINE, {apiKey:"test", model:"deepseek-v4.1-flash", fetchImpl});
+  expect(report).toEqual({...VALID, source:"llm"});
+});
