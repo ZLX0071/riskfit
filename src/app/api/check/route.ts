@@ -54,7 +54,8 @@ export async function POST(req: Request) {
   }
   const offline = process.env.RISKFIT_OFFLINE === "1";
   const cardOnly = (body as { view?: unknown } | null)?.view === "card";
-  const localAI = !cardOnly && allowLocalInference(req);
+  const ratioOnly = (body as { view?: unknown } | null)?.view === "weights";
+  const localAI = !cardOnly && !ratioOnly && allowLocalInference(req);
   const result = await handleCheck(body as { positions?: { symbol?: string; amountUsd?: number }[] }, {
     resolveSeries: offline ? async (asset, window) => {
       const series = loadSnapshot(asset.symbol, window);
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
     } : resolveSeries,
     compose: composeFromSeries,
     cardOnly,
-    generateReport: localAI ? generateReport : async engine => templateReport(engine),
+    generateReport: localAI ? generateReport : async engine => templateReport(engine, ratioOnly),
     limiter: offline ? undefined : limiter,
     aiBudget: localAI ? aiBudget : undefined,
     ip: clientIp(req),

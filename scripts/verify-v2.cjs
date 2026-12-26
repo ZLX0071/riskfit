@@ -1,0 +1,256 @@
+// Run after next build with Chrome and Playwright available. All inputs are
+// fictional. Start a private loopback server so no live site can be targeted.
+const assert = require("node:assert/strict");
+const { createServer } = require("node:http");
+const { chromium } = require("playwright");
+process.env.RISKFIT_OFFLINE = "1";
+process.env.RISKFIT_LOCAL_AI = "0";
+process.env.NEXT_TELEMETRY_DISABLED = "1";
+const app = require("next")({ dev: false, hostname: "127.0.0.1" });
+
+async function exercise(browser, base, width) {
+  const p = await browser.newPage({ viewport: { width, height: 900 } });
+  p.setDefaultTimeout(7000);
+  const errors = [];
+  let calls = 0;
+  p.on("pageerror", e => errors.push(e.message));
+  p.on("console", m => { if (m.type() === "error" && !m.text().includes("502")) errors.push(m.text()); });
+  await p.route("**/*", r => {
+    const url = r.request().url();
+    if (url.startsWith(base + "/_vercel/")) return r.fulfill({ contentType: "application/javascript", body: "" });
+    if (!url.startsWith(base + "/")) { errors.push("external request"); return r.abort(); }
+    if (url.endsWith("/api/check")) calls++;
+    return r.continue();
+  });
+  const click = text => p.getByRole("button", {name:text,exact:true}).click();
+  const see = text => p.getByText(text).filter({visible:true}).first().waitFor();
+  const snap = async name => {
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+    if (process.env.QA_SCREENSHOTS) await p.screenshot({path:width + "-" + name + ".png",fullPage:true});
+  };
+  const sliders = p.getByRole("slider");
+  const weights = () => sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
+  const storage = () => p.evaluate(() => localStorage.getItem("riskfit.weights.v1"));
+  await p.goto(base, {waitUntil:"networkidle"});
+  await click("一键体检示例组合");
+  await see("含内置快照");
+  await snap("overview");
+  await click("波动归因");
+  await see("34.03%");
+  await see("43.52%");
+  await snap("risk");
+  await click("模拟实验室");
+  assert.deepEqual(await weights(), [4000,3500,2500]);
+  const btc = p.getByRole("slider",{name:"BTC 模拟权重"});
+  await btc.scrollIntoViewIfNeeded();
+  const box = await btc.boundingBox();
+  await p.mouse.move(box.x+box.width*0.25,box.y+box.height/2);
+  await p.mouse.down();
+  await p.mouse.move(box.x+box.width*0.7,box.y+box.height/2,{steps:12});
+  await p.mouse.up();
+  const dragged = await weights();
+  assert(dragged[2]>6000 && dragged.reduce((a,b)=>a+b)===10000);
+  await click("恢复原始配置");
+  await btc.press("End");
+  assert.deepEqual(await weights(), [1,1,9998]);
+  await see("最大持仓已改变");
+  // A second gesture after losing focus must not rebalance from the rounded
+  // [1, 1, 9998] values. Merely focusing another slider should not change it.
+  await sliders.first().focus();
+  await btc.fill("2500");
+  assert.deepEqual(await weights(), [4000,3500,2500]);
+  await btc.fill("1000");
+  await sliders.first().fill("7400");
+  assert.deepEqual(await weights(), [7400,2100,500]);
+  await sliders.first().press("End");
+  await sliders.first().blur();
+  await sliders.first().fill("4800");
+  assert.deepEqual(await weights(), [4800,4200,1000]);
+  await click("恢复原始配置");
+  const precise = p.getByRole("button",{name:/BTC 精确调整/});
+  const target = p.getByRole("textbox",{name:"目标权重（%）"});
+  await precise.click();
+  await target.fill("99.99");
+  await click("应用权重");
+  await see("当前模拟未改变");
+  assert.deepEqual(await weights(), [4000,3500,2500]);
+  await snap("invalid-weight");
+  await target.fill("29.99");
+  await target.press("Escape");
+  assert.deepEqual(await weights(), [4000,3500,2500]);
+  await precise.click();
+  assert.equal(await target.inputValue(),"25.00");
+  await target.fill("10.01");
+  await snap("precise");
+  await target.press("Enter");
+  await see("10.01%");
+  assert.equal((await weights())[2],1001);
+  await precise.click();
+  await target.fill("15");
+  await click("取消");
+  assert.equal((await weights())[2],1001);
+  await precise.click();
+  await target.fill("１０％");
+  await click("应用权重");
+  assert.deepEqual(await weights(), [4800,4200,1000]);
+  await see("21.11%");
+  await see("25.71%");
+  await see("估算损失比例上升");
+  await snap("lab");
+  await click("保存权重到本机");
+  await see("已保存，可在持仓页载入");
+  const stored = JSON.parse(await storage());
+  assert.deepEqual(stored, [[{symbol:"0700.HK",weight:0.48},{symbol:"AAPL",weight:0.42},{symbol:"BTC",weight:0.1}]]);
+  await click("保存权重到本机");
+  await see("已保存在本机");
+  await click("风险总览");
+  await see("21.48%");
+  await click("模拟实验室");
+  assert.deepEqual(await weights(), [4800,4200,1000]);
+  await click("恢复原始配置");
+  assert.deepEqual(await weights(), [4000,3500,2500]);
+  const table = await p.locator("table:visible tbody tr").evaluateAll(rows => rows.map(row=>[row.cells[1].innerText,row.cells[2].innerText]));
+  assert.equal(table.length,9);
+  assert(table.every(([a,b])=>a===b));
+  assert.equal(calls,1,"sliders should not request market data");
+  await p.reload({waitUntil:"networkidle"});
+  await see("载入方案 1");
+  await snap("plans");
+  await p.getByText("载入方案 1").click();
+  await click("开始体检 →");
+  await see("仅展示比例");
+  await see("21.11%");
+  assert(!(await p.locator("body").innerText()).includes("$"));
+  await click("← 修改持仓");
+  await p.getByLabel("组合市值（美元，选填）").fill("12345.67");
+  await click("开始体检 →");
+  await see("含内置快照");
+  assert((await p.locator("body").innerText()).includes("$"));
+  assert(!p.url().includes("12345"));
+  assert(!(await storage()).includes("12345"));
+  // Promote a legacy allocation to a named plan without retaining the USD input.
+  const beforeSave = calls;
+  await click("保存为历史基线");
+  await click("保存为历史基线");
+  await see("这份基线已保存");
+  const [saved] = JSON.parse(await storage());
+  assert.deepEqual(saved.rows,stored[0]);
+  assert.equal(saved.history.length,1);
+  assert.doesNotMatch(await storage(), /12345|amountUsd|var95Usd|lossUsd|positions/i);
+  await click("新建组合");
+  await click("重命名方案 1");
+  const planName = "秋季复查";
+  await p.getByRole("textbox",{name:"方案名称"}).fill(planName);
+  await click("确认命名");
+  const plans = JSON.parse(await storage());
+  assert.equal(plans[0].name,planName);
+  assert.deepEqual(plans[0].history,saved.history);
+  assert.equal(calls,beforeSave);
+
+  // Age the report, leaving its frozen market sample and risk metrics untouched.
+  const yesterday = new Date(Date.parse(saved.history[0].generatedAt)-86400000).toISOString();
+  plans[0].history[0].generatedAt = yesterday;
+  await p.evaluate(data=>localStorage.setItem("riskfit.weights.v1",JSON.stringify(data)),plans);
+  await p.reload({waitUntil:"networkidle"});
+  await snap("named-plan");
+  await p.getByRole("button",{name:/载入方案 1/}).click();
+  const request = p.waitForRequest(base+"/api/check");
+  await click("开始体检 →");
+  const payload = (await request).postData();
+  assert(payload && !payload.includes(planName) && !payload.includes(yesterday));
+  assert.doesNotMatch(payload,/12345|history|generatedAt/);
+  await see("仅展示比例");
+  const history = p.getByRole("region",{name:"历史对照"});
+  await history.waitFor();
+  const summary = await history.innerText();
+  assert(summary.includes(planName) && summary.includes("百分点"));
+  const localDay = await p.evaluate(iso => new Date(iso).toLocaleDateString("sv-SE"), yesterday);
+  assert(summary.includes(localDay) && summary.includes("样本区间和数量未变"),summary);
+  assert.deepEqual(JSON.parse(await storage()),plans,"rechecking must not alter a baseline");
+  await snap("history");
+  p.once("dialog",dialog=>dialog.accept());
+  await click("删除这条基线");
+  await history.waitFor({state:"hidden"});
+  const [remaining] = JSON.parse(await storage());
+  assert.deepEqual(remaining.history,[]);
+  assert.equal(remaining.name,planName);
+  // Save a trial separately, compare it with the original, and switch dates.
+  await click("模拟实验室");
+  await btc.fill("5100");
+  await click("保存为历史基线");
+  const trial = JSON.parse(await storage())[0];
+  assert.equal(trial.history[0].simulated,true);
+  assert.doesNotMatch(await storage(),/amountUsd|var95Usd|lossUsd/);
+  await click("风险总览");
+  const picker = history.getByRole("combobox");
+  await picker.selectOption({index:1});
+  await see("差异不能只归因于行情");
+  await snap("mixed");
+  await click("保存为历史基线");
+  await picker.selectOption({index:1});
+  await see("所选基线就是本次报告");
+  await picker.selectOption({index:0});
+  await see("差异不能只归因于行情");
+  await click("生成分享卡片");
+  const dialog = p.getByRole("dialog");
+  await dialog.getByRole("button",{name:"关闭"}).waitFor();
+  assert(!(await dialog.innerText()).includes(planName));
+  await click("关闭");
+  await click("新建组合");
+  p.once("dialog",d=>d.dismiss());
+  await click("删除方案 1");
+  assert.equal(JSON.parse(await storage()).length,2);
+  for (let i = 0; i < 2; i++) {
+    p.once("dialog",d=>d.accept());
+    await click("删除方案 1");
+  }
+  assert.equal(await storage(),null);
+  for (const lesson of ["跨市场组合","单一持仓集中","加密资产联动"]) {
+    await p.getByRole("button",{name:new RegExp(lesson)}).click();
+    await click("开始体检 →");
+    await see("仅展示比例");
+    await click("新建组合");
+  }
+  await p.evaluate(()=>localStorage.setItem("riskfit.weights.v1","{broken"));
+  await p.reload({waitUntil:"networkidle"});
+  await see("损坏的本机方案");
+  await p.route("**/api/check",r=>r.fulfill({status:502,json:{error:"模拟行情失败"}}),{times:1});
+  await p.getByRole("button",{name:/跨市场组合/}).click();
+  await click("开始体检 →");
+  await see("模拟行情失败");
+  await click("开始体检 →");
+  await see("仅展示比例");
+  // Exercise render-only boundaries with deterministic response fixtures.
+  for (const contributions of [[1.5,-0.5,0], [null,null,null]]) {
+    await p.route("**/api/check",async route=>{
+      const response = await route.fetch();
+      const body = await response.json();
+      body.engine.attribution.forEach((r,i)=>{r.contribution=contributions[i];});
+      await route.fulfill({json:body});
+    },{times:1});
+    await p.goto(base+"/check?example=1");
+    await click("波动归因");
+    if (contributions[0]===null) await see("无法可靠拆分");
+    else { await see("-50.00%"); await see("150.00%"); }
+    await snap(contributions[0]===null?"flat":"negative");
+  }
+  assert.deepEqual(errors,[]);
+  console.log(width,"PASS");
+  await p.close();
+}
+
+async function main() {
+  await app.prepare();
+  const server = createServer(app.getRequestHandler());
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({channel:"chrome"});
+    for (const width of [390,1440,320]) await exercise(browser,"http://127.0.0.1:"+server.address().port,width);
+  } finally {
+    await browser?.close();
+    server.close();
+    await app.close();
+  }
+}
+main().catch(error => {console.error(error); process.exitCode=1;});

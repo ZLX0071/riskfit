@@ -1,6 +1,9 @@
 "use client";
 
-import type { AiReport, EngineOutput } from "@/lib/types";
+import { Allocation, Attribution } from "./RiskBreakdown";
+import SimulationLab from "./SimulationLab";
+import { SavePortfolio } from "./PortfolioLibrary";
+import type { AiReport, EngineOutput, SimulationData } from "@/lib/types";
 import ScenarioComparison from "./ScenarioComparison";
 import { modeLabel, type Baseline } from "./scenario-baseline";
 import Heatmap from "./Heatmap";
@@ -15,12 +18,17 @@ const usd = (x: number) => `$${x.toLocaleString("en-US", { maximumFractionDigits
 interface Props {
   engine: EngineOutput;
   ai: AiReport;
+  simulation?: SimulationData;
+  ratioOnly: boolean;
   baseline: Baseline | null;
   onCompare: () => void;
   onClear: () => void;
 }
 
-export default function ReportView({ engine, ai, baseline, onCompare, onClear }: Props) {
+export default function ReportView({ engine, ai, baseline, onCompare, onClear, simulation, ratioOnly }: Props) {
+  const [tab, setTab] = useState("风险总览");
+  const rows = engine.attribution;
+  const top = rows?.slice().sort((a,b) => (b.contribution ?? 0) - (a.contribution ?? 0))[0];
   const m = engine.metrics;
   const dialog = useRef<HTMLDialogElement>(null);
   const [qr, setQr] = useState("");
@@ -52,7 +60,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
             {modeLabel[engine.dataMode]}
           </span>
         </div>
-        <p className="mt-2 font-mono text-sm text-slate-700">{engine.correlation.symbols.join(" · ")}</p>
+        {ratioOnly && <p className="mt-2 text-sm text-emerald-900">按权重体检 · 未填写市值，仅展示比例</p>}
         {engine.sample && <p className="mt-2 text-sm leading-6 text-slate-700">
           组合样本区间 <span className="inline-block">{engine.sample.start} 至 {engine.sample.end}</span>{" "}
           <span className="inline-block">{engine.sample.returns} 个日收益样本</span>
@@ -74,6 +82,28 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
         </details>
       </header>
 
+      {rows && (
+        <nav aria-label="报告视图" className="report-tabs print:hidden">
+          {["风险总览", "波动归因", "模拟实验室"].map(item=>(
+            <button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>
+          ))}
+        </nav>
+      )}
+      {rows && tab === "波动归因" && (
+        <div className="grid items-start gap-5 md:grid-cols-[1.3fr_1fr]">
+          <Attribution rows={rows}/>
+          <div className="space-y-4">
+            <Allocation rows={rows}/>
+            <button className="primary w-full" onClick={()=>{setTab("模拟实验室");window.scrollTo(0,0);}}>调整权重，查看贡献变化 →</button>
+          </div>
+        </div>
+      )}
+      {rows && <div hidden={tab !== "模拟实验室"}>
+        {simulation ? <SimulationLab engine={engine} data={simulation} ratioOnly={ratioOnly}/> :
+          <p role="status">本次报告没有可用的模拟样本，请重新体检。</p>}
+      </div>}
+      <div hidden={tab !== "风险总览"} className="space-y-5">
+      <div className={rows ? "grid items-stretch gap-4 md:grid-cols-[1.45fr_1fr]" : ""}>
       {/* 体质分 */}
       <section className="score rounded-2xl p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -88,7 +118,11 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
             生成分享卡片
           </button>
         </div>
-        <p className="mt-3 text-slate-600">{ai.summary}</p>
+        {top && top.contribution !== null &&
+          <button className="mt-5 rounded-lg bg-white/10 px-3 py-2 text-left text-sm font-medium" onClick={() => setTab("波动归因")}>
+            主要波动来源 · {top.symbol} 贡献 {pct(top.contribution)} →
+          </button>}
+        <p className="mt-3 text-sm">{ai.summary}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/20 pt-3 text-sm">
           <p>分数越高，风险越高。评分不代表亏损概率。</p>
           <a className="py-1 font-semibold text-emerald-100 underline underline-offset-4" href="#scenarios">
@@ -97,11 +131,17 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
         </div>
       </section>
 
+      {rows && <Allocation rows={rows}/>}
+      </div>
+      {rows && <div className="flex flex-wrap items-start justify-between gap-3">
+        <button className="primary px-5" onClick={()=>{setTab("模拟实验室");window.scrollTo(0,0);}}>进入模拟实验室 →</button>
+        <SavePortfolio rows={rows} engine={engine}/>
+      </div>}
       {/* 指标卡 */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MetricCard title="年化波动率" value={pct(m.annualVol)} hint="反映日收益的起伏程度，上涨和下跌都会增加波动。" />
         <MetricCard title="最大回撤" value={pct(m.maxDrawdown)} hint="样本期内，从此前高点到随后低点的最大跌幅。" />
-        <MetricCard title="VaR（95%，单日）" value={pct(m.var95Pct)} hint={`历史亏损阈值约 ${usd(m.var95Usd)}，实际损失可能更高`} />
+        <MetricCard title="VaR（95%，单日）" value={pct(m.var95Pct)} hint={ratioOnly ? "按历史日收益估计，实际损失可能更高。" : `历史亏损阈值约 ${usd(m.var95Usd)}，实际损失可能更高`} />
         <MetricCard title="持仓集中度" value={pct(m.topWeight)} hint={`最大一项的市值占比 · HHI ${m.hhi.toFixed(3)}`} />
       </section>
       <p className="text-sm text-slate-500">
@@ -124,7 +164,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
         </table>
       </details>
 
-      <ScenarioComparison scenarios={engine.scenarios} baseline={baseline} onCompare={onCompare} onClear={onClear} />
+      <ScenarioComparison ratioOnly={ratioOnly} scenarios={engine.scenarios} baseline={baseline} onCompare={onCompare} onClear={onClear} />
 
       {/* 相关性 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -166,6 +206,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
           <p>情景假设见各项下的“如何估算”。历史表现不代表未来。</p>
         </div>
       </details>
+      </div>
       <p className="text-center text-sm text-slate-600">本报告为风险教育内容，不构成投资建议。</p>
     </div>
   );
@@ -173,7 +214,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
 
 function MetricCard({ title, value, hint }: { title: string; value: string; hint: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 shadow-sm">
       <p className="text-sm text-slate-500">{title}</p>
       <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
       <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{hint}</p>

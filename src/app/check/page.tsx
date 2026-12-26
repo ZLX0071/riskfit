@@ -4,7 +4,11 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { normalizePositions } from "@/lib/api/positions";
 import { EXAMPLE_POSITIONS } from "@/lib/example";
 import { useSearchParams } from "next/navigation";
-import type { AiReport, EngineOutput } from "@/lib/types";
+import { PortfolioLibrary } from "@/components/PortfolioLibrary";
+import { Allocation } from "@/components/RiskBreakdown";
+import type { Allocation as Plan } from "@/lib/portfolio-library";
+import { positionsFromWeights } from "@/lib/engine/weights";
+import type { AiReport, EngineOutput, SimulationData } from "@/lib/types";
 import { ASSET_CATALOG, findAsset } from "@/lib/assets";
 import { decodePositions } from "@/lib/share-url";
 import { track } from "@/lib/analytics";
@@ -20,14 +24,16 @@ function CheckFlow() {
   const searchParams = useSearchParams();
   const [mode, setMode] = useState<Mode>("edit");
   const [holdings, setHoldings] = useState<Holding[]>([]);
-  const [report, setReport] = useState<{ engine: EngineOutput; ai: AiReport } | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [total, setTotal] = useState("");
+  const [report, setReport] = useState<{ engine: EngineOutput; ai: AiReport; simulation?: SimulationData } | null>(null);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const autoRan = useRef(false);
   const scrollTracked = useRef(false);
 
-  const run = useCallback(async (list: Holding[]) => {
+  const run = useCallback(async (list: Holding[], ratioOnly = false) => {
     const parsed = normalizePositions(list);
     if (!parsed.ok) {
       setError(parsed.error);
@@ -47,7 +53,7 @@ function CheckFlow() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: AbortSignal.timeout(125000),
-        body: JSON.stringify({ positions: parsed.positions }),
+        body: JSON.stringify({ positions: parsed.positions, view: ratioOnly ? "weights" : undefined }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "服务暂时不可用" }));
@@ -135,23 +141,25 @@ function CheckFlow() {
     );
   }
 
+  const loaded = plan && positionsFromWeights(plan, total ? Number(total) : undefined);
+  const validation = loaded && normalizePositions(loaded);
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {mode === "report" && report ? (
         <>
           <div className="flex items-center justify-between">
             <button className="text-emerald-800" onClick={edit}>← 修改持仓</button>
-            <button className="text-sm text-slate-600" onClick={() => {setHoldings([]); setBaseline(null); edit();}}>新建组合</button>
+            <button className="text-sm text-slate-600" onClick={() => {setHoldings([]); setBaseline(null); setPlan(null); setTotal(""); edit();}}>新建组合</button>
           </div>
-          <ReportView engine={report.engine} ai={report.ai} baseline={baseline}
+          <ReportView engine={report.engine} ai={report.ai} baseline={baseline} simulation={report.simulation} ratioOnly={!!plan && !total}
             onCompare={() => {setBaseline(captureBaseline(report.engine)); edit();}}
             onClear={() => setBaseline(null)} />
         </>
       ) : (
         <>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">输入你的持仓</h1>
-            <p className="mt-1 text-sm leading-6 text-slate-800">选择 2–8 项资产。资产代码和市值提交到服务器计算。公开网页版使用内置规则，不调用 AI 模型。刷新后需重新填写。</p>
+            <h1 className="text-2xl font-bold text-slate-900">持仓管理</h1>
+            <p className="mt-1 text-sm leading-6 text-slate-800">选择 2–8 项资产。资产代码和市值提交到服务器计算。公开网页版使用内置规则，不调用 AI 模型。未保存的输入在刷新后清除。</p>
           </div>
           {baseline && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-100 px-4 py-3 text-sm text-emerald-950">
@@ -160,13 +168,33 @@ function CheckFlow() {
             </div>
           )}
           {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
-          <PositionEditor
-            holdings={holdings}
-            onToggle={toggle}
-            onAmount={(symbol, amount) => {setError(null); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
-            onManualAdd={manualAdd}
-            onSubmit={() => void run(holdings)}
-          />
+          {plan && loaded ? (
+            <div className="grid items-start gap-5 md:grid-cols-2">
+              <Allocation rows={plan.map(row => ({...row, contribution:null}))} />
+              <section className="panel space-y-4">
+                <h2>按权重体检</h2>
+                <p className="text-sm leading-6 text-slate-700">默认只显示百分比。需要估算美元损失时，可填写本次组合市值。金额不会保存到方案中。</p>
+                <label className="block text-sm">组合市值（美元，选填）
+                  <input className="mt-2 w-full" type="number" inputMode="decimal" min="0" step="any"
+                    value={total} onChange={e=>{setTotal(e.target.value); setError(null);}} placeholder="留空只看比例"/>
+                </label>
+                {validation && !validation.ok && <p role="alert" className="text-sm text-red-700">{validation.error}</p>}
+                <button className="primary w-full" disabled={!validation?.ok} onClick={()=>void run(loaded,!total)}>开始体检 →</button>
+                <button className="w-full py-2 text-sm text-emerald-800" onClick={()=>{setPlan(null);setTotal("");setError(null);}}>返回持仓管理</button>
+              </section>
+            </div>
+          ) : (
+            <>
+              <PortfolioLibrary onLoad={rows=>{setPlan(rows);setTotal("");setError(null);window.scrollTo(0,0);}} />
+              <PositionEditor
+                holdings={holdings}
+                onToggle={toggle}
+                onAmount={(symbol, amount) => {setError(null); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
+                onManualAdd={manualAdd}
+                onSubmit={() => void run(holdings)}
+              />
+            </>
+          )}
         </>
       )}
     </div>

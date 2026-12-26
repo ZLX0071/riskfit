@@ -27,11 +27,12 @@ function Loss({ value, original = false }: { value: number; original?: boolean }
 interface Props {
   scenarios: Scenario[];
   baseline: Baseline | null;
+  ratioOnly: boolean;
   onCompare: () => void;
   onClear: () => void;
 }
 
-export default function ScenarioComparison({ scenarios, baseline, onCompare, onClear }: Props) {
+export default function ScenarioComparison({ scenarios, baseline, ratioOnly, onCompare, onClear }: Props) {
   return (
     <section className="panel scroll-mt-4" id="scenarios" aria-labelledby="scenario-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -47,7 +48,7 @@ export default function ScenarioComparison({ scenarios, baseline, onCompare, onC
           <p>{modeLabel[baseline.dataMode]} {baseline.sample && (
             <span className="inline-block">{baseline.sample.start} 至 {baseline.sample.end}</span>
           )}</p>
-          <p>只比较损失比例，美元金额仅对应当前组合。样本或行情来源变化也会影响结果。</p>
+          <p>只比较损失比例。{!ratioOnly && "美元金额仅对应当前组合。"}样本或行情来源变化也会影响结果。</p>
         </div>
       )}
       <div className="mt-3 divide-y divide-slate-200">
@@ -57,7 +58,7 @@ export default function ScenarioComparison({ scenarios, baseline, onCompare, onC
             <article key={s.name} className="grid items-center gap-2 py-4 sm:grid-cols-[12rem_1fr] sm:gap-5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 sm:block">
                 <h3 className="font-semibold">{s.name}</h3>
-                <p className="text-sm text-slate-600 break-all">{baseline && "当前"}约 ${s.lossUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</p>
+                {!ratioOnly && <p className="text-sm text-slate-600 break-all">{baseline && "当前"}约 ${s.lossUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</p>}
               </div>
               <div className={baseline ? "grid grid-cols-2 gap-4" : ""}>
                 {baseline && (previous ? <Loss original value={previous.lossPct} /> : <span>无可比数据</span>)}

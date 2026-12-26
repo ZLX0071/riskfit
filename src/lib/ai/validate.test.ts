@@ -84,3 +84,9 @@ test("即使数字匹配也拒绝交易指令、资产汇总和损失上限承�
     expect(validateNumbers(ok(message), ENGINE)).toBe(false);
   }
 });
+
+test("波动归因不增加模型可引用的比例和数字", () => {
+  const engine = { ...ENGINE, attribution: [{ symbol: "AAPL", weight: 0.7213, contribution: 0.5682 }] };
+  expect(validateNumbers(ok("占比 72.13%"), engine)).toBe(false);
+  expect(validateNumbers(ok("波动贡献 0.5682"), engine)).toBe(false);
+});

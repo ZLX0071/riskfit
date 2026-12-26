@@ -148,3 +148,17 @@ test("引擎拒绝不完整行情后停止生成报告", async () => {
   expect((await handleCheck({positions: pair}, deps)).status).toBe(502);
   expect(deps.generateReport).not.toHaveBeenCalled();
 });
+
+test("模拟样本独立返回，不进模型和卡片，JSON 往返可复算", async () => {
+  const { composeFromSeries, simulate } = await import("@/lib/engine");
+  const deps = { ...makeDeps(), compose: composeFromSeries };
+  const { simulation, engine } = await (await handleCheck({ positions: pair }, deps)).json();
+  expect(simulation.returns.BTC).toHaveLength(engine.sample.returns);
+  expect(JSON.stringify(simulation)).not.toMatch(/amount|usd|positions|closes/i);
+  expect(simulate(engine, simulation, [1 / 3, 2 / 3])).toEqual(engine);
+  expect(deps.generateReport.mock.calls[0][0]).not.toHaveProperty("simulation");
+  const card = await (await handleCheck({ positions: pair }, { ...deps, cardOnly: true })).json();
+  expect(card).not.toHaveProperty("simulation");
+  expect(card).not.toHaveProperty("attribution");
+  expect(deps.generateReport).toHaveBeenCalledTimes(1);
+});

@@ -144,3 +144,21 @@ test("误配开关及测试密钥时，公开域、预览、转发和卡片仅�
     vi.unstubAllEnvs();
   }
 });
+
+test("只按权重恢复时不生成美元解读，模拟数据不进入卡片", async () => {
+  const { vi } = await import("vitest");
+  vi.stubEnv("RISKFIT_OFFLINE","1");
+  try {
+    const check = (view: string) => POST(new Request("http://localhost/api/check", {
+      method: "POST", body: JSON.stringify({view,positions:[
+        {symbol:"BTC",amountUsd:0.4},{symbol:"AAPL",amountUsd:0.6}
+      ]})
+    })).then(res=>res.json());
+    const report = await check("weights");
+    expect(report.simulation.sample).toEqual(report.engine.sample);
+    expect(JSON.stringify(report.ai)).not.toMatch(/\$|美元/);
+    expect(await check("card")).not.toHaveProperty("simulation");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

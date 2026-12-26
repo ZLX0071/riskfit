@@ -26,9 +26,9 @@ export default function Home() {
       </section>
       <section className="mt-7 grid gap-5 sm:grid-cols-3">
         {[
-          ["风险体质分", "查看各项指标的权重和得分，了解风险来源。"],
-          ["资产相关性", "用热力图查看持仓之间的联动程度。"],
-          ["压力情景", "修改持仓后，对比两组持仓在同一情景下的损失比例。"],
+          ["波动归因", "对照持仓占比和波动贡献，看清哪些资产影响最大。"],
+          ["模拟实验室", "拖动权重，在同一段行情下对比波动、回撤与压力损失。"],
+          ["组合管理", "为方案命名，保存本机风险基线，下次体检对照变化。"],
         ].map(([title, copy]) => (
           <div key={title} className="border-t border-emerald-900/20 pt-4">
             <h2 className="font-semibold text-emerald-950">{title}</h2>

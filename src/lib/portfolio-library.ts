@@ -1,0 +1,147 @@
+import { parseHistory, type HistorySnapshot } from "./engine/history";
+import { positionsFromWeights } from "./engine/weights";
+import { normalizePositions } from "./api/positions";
+import { EXAMPLE_POSITIONS } from "./example";
+
+export type Allocation = { symbol: string; weight: number }[];
+export const LIBRARY_KEY = "riskfit.weights.v1";
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+const exampleTotal = EXAMPLE_POSITIONS.reduce((sum, row) => sum + row.amountUsd, 0);
+
+export const LESSONS: { title: string; rows: Allocation }[] = [
+  {
+    title: "跨市场组合",
+    rows: EXAMPLE_POSITIONS.map(({ symbol, amountUsd }) => ({ symbol, weight: amountUsd / exampleTotal })),
+  },
+  {
+    title: "单一持仓集中",
+    rows: [{ symbol: "AAPL", weight: 0.8 }, { symbol: "MSFT", weight: 0.2 }],
+  },
+  {
+    title: "加密资产联动",
+    rows: [{ symbol: "BTC", weight: 0.5 }, { symbol: "ETH", weight: 0.3 }, { symbol: "SOL", weight: 0.2 }],
+  },
+];
+
+// 只接收比例，白名单、持仓数量与代码归一化沿用持仓契约。禁止整行透存。
+function project(input: unknown): Allocation | null {
+  if (!Array.isArray(input) || !input.every(row => typeof row?.weight === "number" && row.weight < 1)) return null;
+  const result = normalizePositions(positionsFromWeights(input));
+  if (!result.ok || result.positions.length !== input.length) return null;
+  const sum = result.positions.reduce((total, p) => total + p.amountUsd, 0);
+  if (Math.abs(sum - 1) > 1e-10) return null;
+  return result.positions.map(({ symbol, amountUsd }) => ({ symbol, weight: amountUsd }));
+}
+
+export function samePlan(a: Allocation, b: Allocation): boolean {
+  // Equal largest weights use the first asset for the halving stress case.
+  const leader = (rows: Allocation) => rows.reduce((x, y) => x.weight >= y.weight ? x : y).symbol;
+  return a.length === b.length && leader(a) === leader(b) && a.every(row =>
+    b.some(other => row.symbol === other.symbol && Math.abs(row.weight - other.weight) < 1e-12),
+  );
+}
+
+export interface Plan {
+  rows: Allocation;
+  name: string;
+  history: HistorySnapshot[];
+}
+
+function validName(input: unknown): input is string {
+  return typeof input === "string" && /^[\p{L}\d _-]{1,24}$/u.test(input)
+    && /\p{L}/u.test(input) && !/\d{5}/.test(input);
+}
+
+export function readPlans(store: Store): { records: Plan[]; damaged: boolean } {
+  const records: Plan[] = [];
+  const raw = store.getItem(LIBRARY_KEY);
+  if (raw === null) return { records, damaged: false };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { records, damaged: true };
+  }
+  if (!Array.isArray(data)) return { records, damaged: true };
+  let damaged = false;
+  for (const item of data) {
+    const rows = project(Array.isArray(item) ? item : item?.rows);
+    if (!rows || records.some(p => samePlan(p.rows, rows))) {
+      damaged = true;
+      continue;
+    }
+    const name = validName(item.name) ? item.name.trim() : "";
+    const history: HistorySnapshot[] = [];
+    if ((item.name && !name) || (!Array.isArray(item) && !Array.isArray(item.history))) damaged = true;
+    if (Array.isArray(item.history)) {
+      for (const entry of item.history) {
+        const snap = parseHistory(entry);
+        if (snap && rows.some(r => r.symbol === snap.leader)
+          && !history.some(h => sameReport(h, snap))) history.push(snap);
+        else damaged = true;
+      }
+    }
+    records.push({ rows, name, history });
+  }
+  return { records, damaged };
+}
+
+function sameReport(a: HistorySnapshot, b: HistorySnapshot) {
+  return a.generatedAt === b.generatedAt && a.simulated === b.simulated;
+}
+
+// One atomic write. Leave plain, unnamed weight-only entries in the original format.
+function write(store: Store, records: Plan[]) {
+  if (!records.length) store.removeItem(LIBRARY_KEY);
+  else store.setItem(LIBRARY_KEY, JSON.stringify(records.map(p => p.name || p.history.length ? p : p.rows)));
+}
+
+export function readLibrary(store: Store) {
+  const { records, damaged } = readPlans(store);
+  return { plans: records.map(p => p.rows), damaged };
+}
+
+export function savePlan(store: Store, input: Allocation, entry?: HistorySnapshot) {
+  const rows = project(input);
+  const snap = entry && parseHistory(entry);
+  if (!rows || (entry && (!snap || !rows.some(r => r.symbol === snap.leader)))) return "invalid";
+  const { records } = readPlans(store);
+  const plan = records.find(p => samePlan(p.rows, rows));
+  if (plan) {
+    if (!snap || plan.history.some(h => sameReport(h, snap))) return "duplicate";
+    plan.history.unshift(snap);
+  } else records.unshift({ rows, name: "", history: snap ? [snap] : [] });
+  write(store, records);
+  return "saved";
+}
+
+export function renamePlan(store: Store, target: Allocation, input: string) {
+  const name = input.trim();
+  if (!validName(name)) return "invalid";
+  const { records } = readPlans(store);
+  const plan = records.find(p => samePlan(p.rows, target));
+  if (!plan) return "missing";
+  if (records.some(p => p !== plan && p.name.toLowerCase() === name.toLowerCase())) return "duplicate";
+  plan.name = name;
+  write(store, records);
+  return "saved";
+}
+
+export function deleteHistory(store: Store, target: Allocation, entry: HistorySnapshot) {
+  const { records } = readPlans(store);
+  const plan = records.find(p => samePlan(p.rows, target));
+  if (!plan || !plan.history.some(h => sameReport(h, entry))) return false;
+  plan.history = plan.history.filter(h => !sameReport(h, entry));
+  write(store, records);
+  return true;
+}
+
+export function deletePlan(store: Store, target: Allocation, expected?: Plan): Allocation[] {
+  const { records } = readPlans(store);
+  const current = records.find(p => samePlan(p.rows, target));
+  if (expected && JSON.stringify(current) !== JSON.stringify(expected)) throw Error("stale");
+  const remaining = records.filter(p => p !== current);
+  write(store, remaining);
+  return remaining.map(p => p.rows);
+}

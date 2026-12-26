@@ -19,7 +19,17 @@ export interface BenchmarkRef {
   annualVol: number;
 }
 
+/** 固定行情样本。仅传给浏览器沙盘，禁止放入报告、提示词和卡片。 */
+export interface SimulationData {
+  sample: { start: string; end: string; returns: number };
+  returns: Record<string, number[]>;
+  benchmarkVol: { hsi: number; spx: number };
+  perAssetVol: Record<string, number>;
+  stressReturns: Record<string, { y2008?: number; y2022: number }>;
+}
+
 export interface EngineOutput {
+  attribution?: { symbol: string; weight: number; contribution: number | null }[];
   positions: Position[];
   metrics: {
     annualVol: number;
@@ -39,7 +49,7 @@ export interface EngineOutput {
   };
   dataMode: "live" | "cache" | "snapshot";
   generatedAt: string;
-  sample?: { start: string; end: string; returns: number };
+  sample?: SimulationData["sample"];
 }
 
 export interface AiReport {

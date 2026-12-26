@@ -1,7 +1,7 @@
 // /api/check 核心逻辑（依赖注入以便测试）。校验规则：spec §7；错误文案 PRD §4 US2。
 // 持仓校验与引擎输入装配抽到 ./positions 与 ./engine-inputs：与 MCP 工具共用同一条链路。
 
-import type { AiReport, EngineOutput } from "@/lib/types";
+import type { AiReport, EngineOutput, SimulationData } from "@/lib/types";
 import { normalizePositions } from "./positions";
 import { gatherEngineInputs, type ResolveFn } from "./engine-inputs";
 import { resolveSeries as defaultResolver } from "@/lib/data/resolver";
@@ -57,8 +57,10 @@ export async function handleCheck(
   }
 
   let engine;
+  let simulation: SimulationData | undefined;
   try {
-    engine = deps.compose(positions, inputs.seriesBySymbol, inputs.benchmarks, inputs.stressReturns);
+    engine = deps.compose(positions, inputs.seriesBySymbol, inputs.benchmarks, inputs.stressReturns,
+      data => { simulation = data; });
   } catch {
     return json({ error: "行情数据不足，无法计算组合风险，请稍后再试" }, 502);
   }
@@ -69,5 +71,5 @@ export async function handleCheck(
   // 滥用防护第二层：AI 日预算——超出当日额度自动切模板，站点不停、只停花钱的部分
   const forceTemplate = deps.aiBudget ? !deps.aiBudget.spend() : false;
   const ai = await deps.generateReport(engine, { forceTemplate });
-  return json({ engine, ai }, 200);
+  return json({ engine, ai, simulation }, 200);
 }
