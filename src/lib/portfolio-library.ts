@@ -189,12 +189,16 @@ function validatedPlans(data: unknown) {
   return records;
 }
 
+function encodeBackup(plans: Plan[], overflow: string) {
+  const text = JSON.stringify({ format: FORMAT, plans });
+  if (new TextEncoder().encode(text).length > MAX_BACKUP_BYTES) throw new PlanConflict(overflow);
+  return text;
+}
+
 export function exportPlans(store: Store) {
   const { records, damaged } = readPlans(store);
   if (damaged) throw new PlanConflict("本机记录不完整，请先核对。");
-  const text = JSON.stringify({ format: FORMAT, plans: validatedPlans(records) });
-  if (new TextEncoder().encode(text).length > MAX_BACKUP_BYTES) throw new PlanConflict("备份超过 2 MB。");
-  return text;
+  return encodeBackup(validatedPlans(records), "备份超过 2 MB。");
 }
 
 export function previewPlans(store: Store, text: string) {
@@ -225,6 +229,8 @@ export function previewPlans(store: Store, text: string) {
     records.push(plan);
     return line("新增方案及 " + plan.history.length + " 条基线");
   });
+  // Size the deduplicated export, including its envelope, before offering confirmation.
+  if (changed) encodeBackup(records, "合并后备份超过 2 MB，无法恢复。本机方案未更改。");
   return { expected, records, lines, changed };
 }
 

@@ -159,3 +159,7 @@ RISKFIT_OFFLINE=1 npm start -- --hostname 127.0.0.1 --port 3489
 - 额外在 390、1440 宽度解析新旧入口的二维码和打印 PDF，测试金额未进入卡片和打印文本。旧链接本身可能已包含用户原先写入的明文数据，应停止转发。清理地址栏不能清除之前的传播记录。
 - 复现时设置 RISKFIT_OFFLINE=1、RISKFIT_LOCAL_AI=0，依次执行 npm test、npm run build、npx --no-install tsc --noEmit --incremental false、npm run smoke:mcp。Chrome 与 Playwright 就绪后执行 node scripts/verify-v2.cjs。使用 npm run start -- -H 127.0.0.1 -p 3497 本机预览。
 - 本轮未调用付费模型、外部行情或生产接口。未验证实机、Safari、Firefox、真实用户留存及跨设备文件传输。备份为明文，仅恢复可信文件。公开版继续使用内置规则。
+
+### 收尾补充 · 备份合并上限
+
+两份各自合规的备份合并后可能超过 2 MiB。预览现在按去重后的完整导出格式计算字节数，超限时不提供写入。用两份各 3600 条虚构历史的文件在 390 和 1440 宽度验证，第二份被拦截，原 3600 条完整保留。重复同一份不会误报。34 个测试文件共 206 项、构建、类型检查、MCP 冒烟及 320、390、1440 分享与恢复回归通过。

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { exportPlans, previewPlans, restorePlans, withPlanLock, deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
+import { MAX_BACKUP_BYTES, exportPlans, previewPlans, restorePlans, withPlanLock, deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
 
 function memory(raw: string | null = null) {
   return {
@@ -193,4 +193,21 @@ test("预览之后其他标签页写入或存储失败，不覆盖旧记录", as
     await expect(restorePlans(target,previewPlans(target,text))).rejects.toThrow("quota");
     expect(target.getItem()).toBe(old);
   } finally { vi.unstubAllGlobals(); }
+});
+
+test("两份可单独导出的历史合并超过上限时，预览拒绝且保留原数据", () => {
+  const archive = (offset: number) => memory(JSON.stringify([{
+    rows: LESSONS[1].rows, name: "跨日方案",
+    history: Array.from({ length: 3600 }, (_, i) => ({
+      ...baseline, generatedAt: new Date(Date.UTC(2026, 0, 1) + (offset + i) * 1000).toISOString(),
+    })),
+  }]));
+  const target = archive(0);
+  const original = exportPlans(target);
+  const incoming = exportPlans(archive(3600));
+  expect(new TextEncoder().encode(original).length).toBeGreaterThan(MAX_BACKUP_BYTES / 2);
+  expect(previewPlans(target, original).changed).toBe(false);
+  expect(() => previewPlans(target, incoming)).toThrow("合并后备份超过");
+  expect(target.setItem).not.toHaveBeenCalled();
+  expect(exportPlans(target)).toBe(original);
 });
