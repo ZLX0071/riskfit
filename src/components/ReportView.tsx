@@ -99,7 +99,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear, s
         </div>
       )}
       {rows && <div hidden={tab !== "模拟实验室"}>
-        {simulation ? <SimulationLab engine={engine} data={simulation} ratioOnly={ratioOnly}/> :
+        {simulation ? <SimulationLab active={tab === "模拟实验室"} engine={engine} data={simulation} ratioOnly={ratioOnly}/> :
           <p role="status">本次报告没有可用的模拟样本，请重新体检。</p>}
       </div>}
       <div hidden={tab !== "风险总览"} className="space-y-5">

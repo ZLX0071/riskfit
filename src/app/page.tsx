@@ -27,7 +27,7 @@ export default function Home() {
       <section className="mt-7 grid gap-5 sm:grid-cols-3">
         {[
           ["波动归因", "对照持仓占比和波动贡献，看清哪些资产影响最大。"],
-          ["模拟实验室", "调整权重，自定义各项资产的涨跌幅，对照两组压力测试结果。"],
+          ["模拟实验室", "调整权重，自定义压力测试，回放历史危机中的组合表现。"],
           ["组合管理", "为方案命名，保存本机风险基线，下次体检对照变化。"],
         ].map(([title, copy]) => (
           <div key={title} className="border-t border-emerald-900/20 pt-4">

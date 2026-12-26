@@ -143,6 +143,67 @@ async function exercise(browser, base, width) {
   assert.equal(calls,initialCalls);
   assert.equal(await storage(),frozen);
   assert(!p.url().includes("37.89"));
+  const replay = p.getByRole("region",{name:"历史危机动态回放"});
+  const expand = replay.getByRole("button",{name:/历史危机动态回放/});
+  const cursor = replay.getByRole("slider",{name:"回放日期"});
+  const date = () => cursor.getAttribute("aria-valuetext");
+  await expand.click();
+  await cursor.waitFor();
+  assert.equal(await date(),"2022-12-30");
+  for (const value of ["239 个共同报价日","-35.74%","-30.04%","44.89%","41.31%","+5.70 个百分点"])
+    assert((await replay.innerText()).includes(value),value);
+  await replay.locator("summary").click();
+  assert.match(await replay.innerText(),/内置快照/);
+  assert.equal(await p.locator(".lab-strip").evaluate(el=>getComputedStyle(el).position),"static");
+  await snap("replay");
+  await replay.getByRole("button",{name:/定位模拟组合/}).click();
+  assert.equal(await date(),"2022-11-09");
+  await click("上一日");
+  assert.equal(await date(),"2022-11-08");
+  await click("下一日");
+  await cursor.press("Home");
+  assert.equal(await date(),"2022-01-03");
+  assert.equal(await replay.getByText("0.00%",{exact:true}).count(),4);
+  await cursor.press("End");
+  await replay.getByRole("combobox").selectOption("4");
+  await click("从头播放");
+  await p.waitForFunction(()=>{const n=document.querySelector(".replay-range");return n.valueAsNumber>1 && n.valueAsNumber<238;});
+  await click("暂停");
+  const paused = await date();
+  await p.waitForTimeout(150);
+  assert.equal(await date(),paused);
+  await click("播放");
+  await click("风险总览");
+  await click("模拟实验室");
+  await replay.getByRole("button",{name:"播放",exact:true}).waitFor();
+  await cursor.fill("120");
+  assert.equal(await date(),"2022-07-11");
+  assert.match(await replay.innerText(),/31.90%[\s\S]*27.60%/);
+  await snap("mid");
+  await click("到期末");
+  await replay.getByRole("img").click({position:{x:0,y:30}});
+  assert.equal(await date(),"2022-01-03");
+  await cursor.fill("237");
+  await click("播放");
+  await replay.getByRole("button",{name:"从头播放"}).waitFor();
+  assert.equal(await date(),"2022-12-30");
+  await click("2008 金融危机");
+  assert.equal(await cursor.count(),0);
+  assert.match(await replay.innerText(),/BTC[\s\S]*25.00%[\s\S]*10.00%/);
+  await replay.getByRole("checkbox").check();
+  assert.equal(await date(),"2009-03-31");
+  assert.match(await replay.innerText(),/-4.63%[\s\S]*-5.56%/);
+  await snap("partial");
+  await replay.getByRole("checkbox").uncheck();
+  assert.equal(await cursor.count(),0);
+  await click("2022 全年");
+  await btc.fill("2500");
+  assert.equal(await replay.getByText("-35.74%",{exact:true}).count(),2);
+  await btc.fill("1000");
+  await expand.click();
+  assert.equal(await p.locator(".lab-strip").evaluate(el=>getComputedStyle(el).position),"sticky");
+  assert.equal(calls,initialCalls);
+  assert.equal(await storage(),frozen);
   await click("保存权重到本机");
   await see("已保存，可在持仓页载入");
   const stored = JSON.parse(await storage());
@@ -289,6 +350,23 @@ async function exercise(browser, base, width) {
     await p.getByRole("button",{name:new RegExp(lesson)}).click();
     await click("开始体检 →");
     await see("仅展示比例");
+    await click("模拟实验室");
+    await expand.click();
+    await click("2008 金融危机");
+    if (lesson==="单一持仓集中") {
+      assert.equal(await date(),"2009-03-31");
+      assert.match(await replay.innerText(),/378 个共同报价日[\s\S]*-33.87%[\s\S]*58.56%/);
+      assert.equal(await replay.getByRole("checkbox").count(),0);
+      await snap("complete");
+    }
+    if (lesson==="加密资产联动") {
+      await see("所有标的均缺少");
+      assert.equal(await cursor.count(),0);
+      assert.equal(await replay.getByRole("checkbox").count(),0);
+      await snap("unavailable");
+      await click("2022 全年");
+      assert.equal(await date(),"2022-12-31");
+    }
     await click("新建组合");
   }
   await p.evaluate(()=>localStorage.setItem("riskfit.weights.v1","{broken"));
@@ -314,6 +392,19 @@ async function exercise(browser, base, width) {
     else { await see("-50.00%"); await see("150.00%"); }
     await snap(contributions[0]===null?"flat":"negative");
   }
+  // A pre-replay API response must still allow weight and custom stress analysis.
+  await p.route("**/api/check",async route=>{
+    const body = await (await route.fetch()).json();
+    delete body.simulation.replay;
+    await route.fulfill({json:body});
+  },{times:1});
+  await p.goto(base+"/check?example=1");
+  await click("模拟实验室");
+  await expand.click();
+  await see("本次报告没有该时段的回放数据");
+  assert.equal(await cursor.count(),0);
+  await btc.fill("1000");
+  assert.equal(await btc.inputValue(),"1000");
   // Fixture: old estimate 25%, old mix on current sample 27.01%, new mix 21.11%.
   const prior = structuredClone(trial);
   prior.history[0].annualVol = 0.25;

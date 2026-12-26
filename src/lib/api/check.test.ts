@@ -162,3 +162,26 @@ test("模拟样本独立返回，不进模型和卡片，JSON 往返可复算", 
   expect(card).not.toHaveProperty("attribution");
   expect(deps.generateReport).toHaveBeenCalledTimes(1);
 });
+
+test("复用已有压力日线，网页返回相对路径，卡片及模型不接收回放", async () => {
+  const { composeFromSeries } = await import("@/lib/engine");
+  const { loadSnapshot } = await import("@/lib/data/snapshots");
+  const deps = { ...makeDeps(), compose: composeFromSeries };
+  deps.resolveSeries.mockImplementation(({symbol}, window) => ({
+    series: window === "metrics" ? genSeries(symbol) : loadSnapshot(symbol, window),
+    mode: "snapshot",
+  }));
+  const { simulation, engine } = await (await handleCheck({ positions: pair }, deps)).json();
+  expect(deps.resolveSeries).toHaveBeenCalledTimes(7);
+  expect(simulation.replay.y2022.factors.BTC[0]).toBe(1);
+  expect(simulation.replay.y2022.dates.at(-1)).toBe("2022-12-30");
+  expect(simulation.replay.y2008.missing).toEqual(["BTC"]);
+  expect(simulation.replay.y2008.factors.AAPL).toHaveLength(378);
+  expect(JSON.stringify(simulation.replay)).not.toMatch(/amount|usd|positions|closes|weight/i);
+  expect(engine).not.toHaveProperty("replay");
+  expect(deps.generateReport.mock.calls[0][0]).not.toHaveProperty("replay");
+  const card = await (await handleCheck({ positions: pair }, { ...deps, cardOnly: true })).json();
+  expect(card).not.toHaveProperty("replay");
+  expect(card).not.toHaveProperty("simulation");
+  expect(deps.generateReport).toHaveBeenCalledTimes(1);
+});

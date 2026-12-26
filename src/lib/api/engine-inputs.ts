@@ -2,6 +2,7 @@
 // 数据三级兜底（cache→live→snapshot）发生在 resolver 内部，这里只负责编排与失败翻译。
 
 import type { PriceSeries } from "@/lib/types";
+import type { ReplaySources } from "@/lib/engine/replay-data";
 import type { AssetDef } from "@/lib/assets";
 import { findAsset, BENCHMARK_SYMBOLS } from "@/lib/assets";
 import { cumulativeReturn } from "@/lib/engine/metrics";
@@ -24,6 +25,7 @@ export interface EngineInputs {
 export async function gatherEngineInputs(
   positions: { symbol: string }[],
   resolveSeries: ResolveFn,
+  replaySources?: ReplaySources,
 ): Promise<EngineInputs> {
   const modes: ("live" | "cache" | "snapshot")[] = [];
   const seriesBySymbol: Record<string, PriceSeries> = {};
@@ -62,11 +64,13 @@ export async function gatherEngineInputs(
       const y2022 = await resolveSeries(asset, "y2022");
       stressReturns[p.symbol] = { y2022: cumulativeReturn(y2022.series.closes) };
       modes.push(y2022.mode);
+      if (replaySources) replaySources.y2022[p.symbol] = y2022;
       if (asset.type !== "CRYPTO") {
         try {
           const y2008 = await resolveSeries(asset, "y2008");
           stressReturns[p.symbol].y2008 = cumulativeReturn(y2008.series.closes);
           modes.push(y2008.mode);
+          if (replaySources) replaySources.y2008[p.symbol] = y2008;
         } catch {
           // 2008 窗口无数据 → 代理规则生效
         }

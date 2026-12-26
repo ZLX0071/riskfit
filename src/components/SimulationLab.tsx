@@ -8,6 +8,7 @@ import { findAsset } from "@/lib/assets";
 import { Attribution, palette, pct, type Breakdown } from "./RiskBreakdown";
 import WeightEntry from "./WeightEntry";
 import CustomStress from "./CustomStress";
+import CrisisReplay from "./CrisisReplay";
 import { SavePortfolio } from "./PortfolioLibrary";
 
 const leader = (rows: Breakdown) => rows.reduce((a,b) => a.weight >= b.weight ? a : b).symbol;
@@ -32,8 +33,8 @@ function Comparison({title,rows}: {title:string;rows:[string,string,string][]}) 
   );
 }
 
-export default function SimulationLab({engine, data, ratioOnly}: {
-  engine: EngineOutput; data: SimulationData; ratioOnly: boolean;
+export default function SimulationLab({engine, data, ratioOnly, active}: {
+  engine: EngineOutput; data: SimulationData; ratioOnly: boolean; active: boolean;
 }) {
   const original = engine.attribution!;
   const [trial,setTrial] = useState(engine);
@@ -81,6 +82,7 @@ export default function SimulationLab({engine, data, ratioOnly}: {
         <button onClick={reset} className="py-2 text-sm font-semibold text-[#c1f5bf] underline underline-offset-4">恢复原始配置</button>
       </div>
       <CustomStress original={original} trial={rows} />
+      <CrisisReplay original={original} trial={rows} active={active} replay={data.replay} />
       <div className="grid items-start gap-5 md:grid-cols-[0.95fr_1.05fr]">
         <section className="panel min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

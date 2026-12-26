@@ -2,6 +2,7 @@
 // 持仓校验与引擎输入装配抽到 ./positions 与 ./engine-inputs：与 MCP 工具共用同一条链路。
 
 import type { AiReport, EngineOutput, SimulationData } from "@/lib/types";
+import { replayWindow, type ReplaySources } from "@/lib/engine/replay-data";
 import { normalizePositions } from "./positions";
 import { gatherEngineInputs, type ResolveFn } from "./engine-inputs";
 import { resolveSeries as defaultResolver } from "@/lib/data/resolver";
@@ -49,9 +50,10 @@ export async function handleCheck(
   const positions = norm.positions;
 
   // 数据解析（三级兜底在 resolver 内部，编排与失败翻译在 engine-inputs）
+  const sources: ReplaySources | undefined = deps.cardOnly ? undefined : { y2008: {}, y2022: {} };
   let inputs;
   try {
-    inputs = await gatherEngineInputs(positions, deps.resolveSeries);
+    inputs = await gatherEngineInputs(positions, deps.resolveSeries, sources);
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "数据暂不可用，请稍后再试" }, 502);
   }
@@ -71,5 +73,12 @@ export async function handleCheck(
   // 滥用防护第二层：AI 日预算——超出当日额度自动切模板，站点不停、只停花钱的部分
   const forceTemplate = deps.aiBudget ? !deps.aiBudget.spend() : false;
   const ai = await deps.generateReport(engine, { forceTemplate });
+  if (simulation && sources) {
+    const symbols = positions.map(p => p.symbol);
+    simulation.replay = {
+      y2008: replayWindow(symbols, "y2008", sources.y2008),
+      y2022: replayWindow(symbols, "y2022", sources.y2022),
+    };
+  }
   return json({ engine, ai, simulation }, 200);
 }

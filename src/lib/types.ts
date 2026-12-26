@@ -21,6 +21,7 @@ export interface BenchmarkRef {
 
 /** 固定行情样本。仅传给浏览器沙盘，禁止放入报告、提示词和卡片。 */
 export interface SimulationData {
+  replay?: Record<"y2008" | "y2022", ReplayWindow>;
   sample: { start: string; end: string; returns: number };
   returns: Record<string, number[]>;
   benchmarkVol: { hsi: number; spx: number };
@@ -57,4 +58,12 @@ export interface AiReport {
   riskPoints: string[];
   selfChecks: string[];
   source: "llm" | "template";
+}
+
+/** Web-only, date-aligned relative price paths. Missing symbols have no path. */
+export interface ReplayWindow {
+  dates: string[];
+  factors: Record<string, number[]>;
+  missing: string[];
+  modes: Record<string, EngineOutput["dataMode"]>;
 }
