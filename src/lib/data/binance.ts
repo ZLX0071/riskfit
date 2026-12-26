@@ -18,7 +18,10 @@ export async function fetchCryptoDaily(
   let lastError: unknown = new Error(`binance: no host reachable for ${pair}`);
   for (const host of HOSTS) {
     try {
-      const res = await fetch(`${host}/api/v3/klines?${query}`, { headers: { Accept: "application/json" } });
+      const res = await fetch(`${host}/api/v3/klines?${query}`, {
+        signal: AbortSignal.timeout(4000),
+        headers: { Accept: "application/json" },
+      });
       if (!res.ok) throw new Error(`binance: HTTP ${res.status} for ${pair} @ ${host}`);
       return parseBinanceKlines(await res.json(), pair);
     } catch (e) {

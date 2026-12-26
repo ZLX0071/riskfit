@@ -68,3 +68,10 @@ describe("riskScore", () => {
     expect(r.total).toBeLessThanOrEqual(10);
   });
 });
+
+test("负相关保留原值，但风险子分最低为 1", () => {
+  const { detail } = riskScore({
+    annualVol: 0.25, maxDrawdown: 0.3, var95Pct: 0.02, topWeight: 0.4, avgPairwiseCorr: -1,
+  });
+  expect(detail.at(-1)).toMatchObject({ raw: -1, score: 1 });
+});

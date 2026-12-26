@@ -6,5 +6,10 @@ import snapshotJson from "./snapshots.json";
 const DATA = snapshotJson as Record<string, Record<string, PriceSeries | undefined>>;
 
 export function loadSnapshot(symbol: string, window: "metrics" | "y2008" | "y2022"): PriceSeries | undefined {
-  return DATA[symbol]?.[window];
+  const series = DATA[symbol]?.[window];
+  // 老版 Binance 快照包含下一年首日，按与实时请求一致的边界裁剪。
+  if (window === "y2022" && series?.dates.at(-1) === "2023-01-01") {
+    return { ...series, dates: series.dates.slice(0, -1), closes: series.closes.slice(0, -1) };
+  }
+  return series;
 }

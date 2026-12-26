@@ -39,6 +39,7 @@ export interface EngineOutput {
   };
   dataMode: "live" | "cache" | "snapshot";
   generatedAt: string;
+  sample?: { start: string; end: string; returns: number };
 }
 
 export interface AiReport {

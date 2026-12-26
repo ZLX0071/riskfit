@@ -26,7 +26,7 @@ const ENGINE: EngineOutput = {
 };
 
 describe("buildCardData", () => {
-  const card = buildCardData(ENGINE, "https://riskfit-liard.vercel.app/check?p=x");
+  const card = buildCardData(ENGINE);
 
   test("体质分与百分比指标正确格式化", () => {
     expect(card.score).toBe(3.9);
@@ -54,7 +54,7 @@ describe("buildCardData", () => {
     ]);
   });
 
-  test("二维码载荷是分享链接", () => {
-    expect(card.shareUrl).toBe("https://riskfit-liard.vercel.app/check?p=x");
+  test("二维码只打开空白编辑页", () => {
+    expect(card.shareUrl).toBe("https://riskfit-liard.vercel.app/check");
   });
 });

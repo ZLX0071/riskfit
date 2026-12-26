@@ -20,7 +20,9 @@ export function alignSeries(
   // 全部资产都有报价的最早日期之后才可对齐（crypto 可能晚于股票起始）
   const firstAvailable = series.map((s) => s.dates[0]).sort();
   const cutoff = firstAvailable[firstAvailable.length - 1];
-  dates = dates.filter((d) => d >= cutoff);
+  // 快照与实时序列可能相差数月。只填补窗口内部的空洞，避免虚构零收益。
+  const end = series.map((s) => s.dates[s.dates.length - 1]).sort()[0];
+  dates = dates.filter((d) => d >= cutoff && d <= end);
   if (dates.length < 2) throw new Error("no common dates");
 
   const returns: Record<string, number[]> = {};

@@ -37,7 +37,7 @@ const ok = (summary: string, riskPoints: string[] = [], selfChecks: string[] = [
 describe("validateNumbers", () => {
   test("引用引擎数字（含百分比形态）→ 通过", () => {
     const r = ok(
-      "你的组合年化波动率约 21.48%，VaR(95%) 口径下单日最大可能亏损约 2.19%（约 $2193），体质分 3.9/10。",
+      "你的组合年化波动率约 21.48%，VaR(95%) 口径下历史单日亏损阈值约 2.19%（约 $2193），体质分 3.9/10。",
       ["2008级股灾情景下亏损约 20.62%。"],
       [],
     );
@@ -68,4 +68,19 @@ describe("validateNumbers", () => {
       validateNumbers({ summary: "", riskPoints: ["只有一条"], selfChecks: [], source: "llm" }, ENGINE),
     ).toBe(false);
   });
+});
+
+test("合法千分位与负相关系数可引用，符号、量纲和倍率不可挪用", () => {
+  const engine = { ...ENGINE, metrics: { ...ENGINE.metrics, avgPairwiseCorr: -0.456 } };
+  expect(validateNumbers(ok("相关系数 −0.456，损失 $20,616，回撤 ２７．５６％。"), engine)).toBe(true);
+  for (const text of [
+    "亏损 ９９．９％", "亏损 2 万美元", "$2,193.00 万", "亏损 219300 美元",
+    "亏损 2193%", "损失 $3.9", "波动率 -21.48%", "相关系数 0.456", "亏损 1e3 美元",
+  ]) expect(validateNumbers(ok(text), engine), text).toBe(false);
+});
+
+test("即使数字匹配也拒绝交易指令、资产汇总和损失上限承诺", () => {
+  for (const message of ["建议立即清仓", "建议加 仓", "总资产为 2193 美元", "最大可能亏损 2.19%"]) {
+    expect(validateNumbers(ok(message), ENGINE)).toBe(false);
+  }
 });

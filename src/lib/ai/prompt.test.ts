@@ -28,7 +28,7 @@ describe("buildPrompt", () => {
     } as unknown as EngineOutput;
     const { user } = buildPrompt(engine);
     expect(user).toContain("0.2756"); // |n|<1 → 4 位小数
-    expect(user).toContain("35977.98"); // |n|≥1 → 2 位小数
+    expect(user).not.toContain("35977.98"); // 金额不出站
     expect(user).not.toContain("0.2755607702085493");
     expect(user).not.toContain("35977.981735890266");
     expect(user).toContain("3.9");

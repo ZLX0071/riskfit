@@ -15,7 +15,7 @@ export interface CheckDeps {
   generateReport: (engine: EngineOutput, opts?: { forceTemplate?: boolean }) => Promise<AiReport>;
   /** 滥用防护（生产注入，测试可跳过）：每 IP 限流 + AI 日预算。 */
   limiter?: RateLimiter;
-  aiBudget?: DailyBudget;
+  aiBudget?: Pick<DailyBudget, "spend">;
   ip?: string;
 }
 
@@ -35,7 +35,7 @@ export async function handleCheck(
     const a = deps.limiter.allow(deps.ip);
     if (!a.ok) {
       return json(
-        { error: a.reason === "minute" ? "操作太频繁啦，每分钟最多体检 2 次，喝口水稍等一下" : "你今天的体检次数已达上限，明天再来吧" },
+        { error: a.reason === "minute" ? "操作太频繁啦，每分钟最多体检 2 次，喝口水稍等一下" : "本小时体检次数已达上限，请稍后再试" },
         429,
       );
     }
@@ -54,7 +54,12 @@ export async function handleCheck(
     return json({ error: e instanceof Error ? e.message : "数据暂不可用，请稍后再试" }, 502);
   }
 
-  const engine = deps.compose(positions, inputs.seriesBySymbol, inputs.benchmarks, inputs.stressReturns);
+  let engine;
+  try {
+    engine = deps.compose(positions, inputs.seriesBySymbol, inputs.benchmarks, inputs.stressReturns);
+  } catch {
+    return json({ error: "行情数据不足，无法计算组合风险，请稍后再试" }, 502);
+  }
   engine.dataMode = inputs.dataMode;
 
   // 滥用防护第二层：AI 日预算——超出当日额度自动切模板，站点不停、只停花钱的部分

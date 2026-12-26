@@ -7,7 +7,6 @@ import {
   annualVol,
   concentration,
   correlationMatrix,
-  cumulativeReturn,
   maxDrawdown,
   var95,
 } from "./metrics";
@@ -36,6 +35,7 @@ export function composeFromSeries(
 
   // 组合日收益 = 固定权重加权和；再重构组合净值曲线供回撤计算
   const nDays = aligned.dates.length - 1;
+  if (nDays < 2) throw new Error("insufficient common returns");
   const portReturns: number[] = [];
   for (let t = 0; t < nDays; t++) {
     portReturns.push(positions.reduce((a, p) => a + weights[p.symbol] * aligned.returns[p.symbol][t], 0));
@@ -65,19 +65,19 @@ export function composeFromSeries(
   }
   const avgPairwiseCorr = count > 0 ? sum / count : 0;
 
-  const benchVol = (s: PriceSeries) => {
+  const seriesVol = (s: PriceSeries, periods = 252) => {
     const rets: number[] = [];
     for (let i = 1; i < s.closes.length; i++) rets.push(s.closes[i] / s.closes[i - 1] - 1);
-    return annualVol(rets, 252);
+    return annualVol(rets, periods);
   };
-  const hsiVol = benchVol(benchmarks.hsi);
-  const spxVol = benchVol(benchmarks.spx);
+  const hsiVol = seriesVol(benchmarks.hsi);
+  const spxVol = seriesVol(benchmarks.spx);
 
   // 每资产年化波动率（单资产口径：crypto √365、股票 √252）供情景联动
   const perAssetVol: Record<string, number> = {};
   for (const p of positions) {
-    perAssetVol[p.symbol] = annualVol(
-      aligned.returns[p.symbol],
+    perAssetVol[p.symbol] = seriesVol(
+      seriesBySymbol[p.symbol],
       cryptoSymbols.has(p.symbol) ? 365 : 252,
     );
   }
@@ -100,7 +100,8 @@ export function composeFromSeries(
     avgPairwiseCorr,
   });
 
-  return {
+  const output: EngineOutput = {
+    sample: { start: aligned.dates[0], end: aligned.dates[nDays], returns: nDays },
     positions,
     metrics: {
       annualVol: vol,
@@ -121,4 +122,10 @@ export function composeFromSeries(
     dataMode: "live",
     generatedAt: new Date().toISOString(),
   };
+  const assertFinite = (value: unknown): void => {
+    if (typeof value === "number" && !Number.isFinite(value)) throw new Error("non-finite engine result");
+    if (value && typeof value === "object") Object.values(value).forEach(assertFinite);
+  };
+  assertFinite(output);
+  return output;
 }

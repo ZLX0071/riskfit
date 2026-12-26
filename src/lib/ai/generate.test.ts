@@ -116,3 +116,28 @@ describe("generateReport", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 });
+
+test("空白、非文本或越权数字均被拒绝，调用方也不能突破重试上限", async () => {
+  const fetchImpl = vi.fn()
+    .mockResolvedValueOnce(llmResponse({ ...VALID, riskPoints: ["  ", "A", "B"] }))
+    .mockResolvedValueOnce(llmResponse({ ...VALID, summary: {} }))
+    .mockResolvedValueOnce(llmResponse({ ...VALID, summary: "损失 ２ 万美元" }))
+    .mockResolvedValue(llmResponse(VALID));
+  const result = await generateReport(ENGINE, { apiKey: "k", fetchImpl, maxAttempts: 9 });
+  expect(result.source).toBe("template");
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+});
+
+test("DeepSeek 网关只接收标的和指标，拒绝授权时不重试", async () => {
+  const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+  const report = await generateReport(ENGINE, {
+    fetchImpl, apiKey: "test-only", baseUrl: "https://example.org/v1/", model: "deepseek-v4.1-flash",
+  });
+  expect(report.source).toBe("template");
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  const [url, request] = fetchImpl.mock.calls[0];
+  expect(url).toBe("https://example.org/v1/chat/completions");
+  expect(JSON.parse(request.body).model).toBe("deepseek-v4.1-flash");
+  expect(request.body).not.toMatch(/amountUsd|lossUsd|var95Usd|40000|25000|2193|20616|35980|22290/);
+  expect(request.body).toContain("0700.HK");
+});

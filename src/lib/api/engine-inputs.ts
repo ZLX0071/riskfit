@@ -28,12 +28,12 @@ export async function gatherEngineInputs(
   const modes: ("live" | "cache" | "snapshot")[] = [];
   const seriesBySymbol: Record<string, PriceSeries> = {};
   try {
-    for (const p of positions) {
+    await Promise.all(positions.map(async (p) => {
       const asset = findAsset(p.symbol)!;
       const r = await resolveSeries(asset, "metrics");
       seriesBySymbol[p.symbol] = r.series;
       modes.push(r.mode);
-    }
+    }));
   } catch {
     throw new Error("行情数据暂不可用，请稍后再试");
   }
@@ -41,8 +41,15 @@ export async function gatherEngineInputs(
   let hsi: PriceSeries;
   let spx: PriceSeries;
   try {
-    hsi = (await resolveSeries({ ...findAsset("0700.HK")!, symbol: BENCHMARK_SYMBOLS.hsi, providerSymbol: BENCHMARK_SYMBOLS.hsi }, "metrics")).series;
-    spx = (await resolveSeries({ ...findAsset("AAPL")!, symbol: BENCHMARK_SYMBOLS.spx, providerSymbol: BENCHMARK_SYMBOLS.spx }, "metrics")).series;
+    const benchmark = async (base: string, symbol: string) => {
+      const result = await resolveSeries({ ...findAsset(base)!, symbol, providerSymbol: symbol }, "metrics");
+      modes.push(result.mode);
+      return result.series;
+    };
+    [hsi, spx] = await Promise.all([
+      benchmark("0700.HK", BENCHMARK_SYMBOLS.hsi),
+      benchmark("AAPL", BENCHMARK_SYMBOLS.spx),
+    ]);
   } catch {
     throw new Error("基准指数数据暂不可用，请稍后再试");
   }
@@ -50,7 +57,7 @@ export async function gatherEngineInputs(
   // 压力窗口收益：y2022 必需；y2008 仅股票，取不到时交给引擎的代理规则（?? y2022）
   const stressReturns: Record<string, { y2008?: number; y2022: number }> = {};
   try {
-    for (const p of positions) {
+    await Promise.all(positions.map(async (p) => {
       const asset = findAsset(p.symbol)!;
       const y2022 = await resolveSeries(asset, "y2022");
       stressReturns[p.symbol] = { y2022: cumulativeReturn(y2022.series.closes) };
@@ -64,7 +71,7 @@ export async function gatherEngineInputs(
           // 2008 窗口无数据 → 代理规则生效
         }
       }
-    }
+    }));
   } catch {
     throw new Error("压力情景数据暂不可用，请稍后再试");
   }

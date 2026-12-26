@@ -7,11 +7,12 @@ export interface CardData {
   rows: { label: string; value: string }[];
   holdings: { symbol: string; name: string }[];
   shareUrl: string;
+  dataMode: EngineOutput["dataMode"];
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
 
-export function buildCardData(engine: EngineOutput, shareUrl: string): CardData {
+export function buildCardData(engine: EngineOutput): CardData {
   return {
     score: engine.score.total,
     rows: [
@@ -23,6 +24,7 @@ export function buildCardData(engine: EngineOutput, shareUrl: string): CardData 
       symbol: p.symbol,
       name: ASSET_CATALOG.find((a) => a.symbol === p.symbol)?.name ?? p.symbol,
     })),
-    shareUrl,
+    shareUrl: "https://riskfit-liard.vercel.app/check",
+    dataMode: engine.dataMode,
   };
 }

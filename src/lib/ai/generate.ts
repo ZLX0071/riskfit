@@ -27,17 +27,19 @@ export async function generateReport(engine: EngineOutput, opts: GenerateOpts = 
   const model = opts.model ?? process.env.AI_MODEL ?? "glm-4-flash";
   const fetchImpl = opts.fetchImpl ?? fetch;
   const { system, user } = buildPrompt(engine);
-  const attempts = opts.maxAttempts ?? 3; // 首发 + 重试 ≤2
+  const attempts = Math.min(opts.maxAttempts ?? 3, 3); // 首发 + 重试 ≤2
   // DashScope 的 qwen3+ 默认开思考模式：报告生成不需要，关闭以省时延与 token
   const extra: Record<string, unknown> =
     baseUrl.includes("dashscope") ? { enable_thinking: false } : {};
 
-  for (let i = 0; i < attempts; i++) {
+  const deadline = AbortSignal.timeout(30_000);
+  for (let i = 0; i < attempts && !deadline.aborted; i++) {
     try {
       const res = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(30_000), // 挂起的 LLM 调用不得占住 serverless 函数
+        signal: deadline, // 首次及重试共享时间预算
+        redirect: "error",
         body: JSON.stringify({
           model,
           temperature: 0.2,
@@ -48,15 +50,16 @@ export async function generateReport(engine: EngineOutput, opts: GenerateOpts = 
           ],
         }),
       });
+      if (res.status >= 400 && res.status < 500) break; // 配置错误或限额，避免立即重复扣费
       if (!res.ok) throw new Error(`llm: HTTP ${res.status}`);
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
       let content = data.choices?.[0]?.message?.content ?? "";
       content = content.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
       const parsed = JSON.parse(content) as Record<string, unknown>;
       const report: AiReport = {
-        summary: String(parsed.summary ?? ""),
-        riskPoints: Array.isArray(parsed.riskPoints) ? parsed.riskPoints.map(String) : [],
-        selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks.map(String) : [],
+        summary: typeof parsed.summary === "string" ? parsed.summary : "",
+        riskPoints: Array.isArray(parsed.riskPoints) ? parsed.riskPoints : [],
+        selfChecks: Array.isArray(parsed.selfChecks) ? parsed.selfChecks : [],
         source: "llm",
       };
       if (validateNumbers(report, engine)) return report;

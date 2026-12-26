@@ -64,3 +64,12 @@ describe("makeResolver / resolveSeries", () => {
     expect(deps.fetchCrypto).toHaveBeenCalled();
   });
 });
+
+test("2022 压力情景快照截止当年末", async () => {
+  const { loadSnapshot } = await import("./snapshots");
+  for (const symbol of ["BTC", "ETH", "SOL"]) {
+    const snapshot = loadSnapshot(symbol, "y2022")!;
+    expect(snapshot.dates.at(-1)).toBe("2022-12-31");
+    expect(snapshot.closes).toHaveLength(365);
+  }
+});

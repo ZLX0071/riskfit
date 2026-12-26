@@ -80,3 +80,12 @@ describe("stressScenarios", () => {
     expect(s2022.lossPct).toBe(0);
   });
 });
+
+test("极端波动比下，单个现货资产联动跌幅不超过本金", () => {
+  const scenarios = stressScenarios({
+    ...base,
+    perAssetVol: { STOCK: 0.01, CRYPTO: 0.8 },
+    positions: [{ symbol: "STOCK", weight: 0.6 }, { symbol: "CRYPTO", weight: 0.4 }],
+  });
+  expect(scenarios[2].lossPct).toBeCloseTo(0.7);
+});

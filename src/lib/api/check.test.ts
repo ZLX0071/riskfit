@@ -126,3 +126,25 @@ describe("handleCheck", () => {
     expect(deps.generateReport).toHaveBeenCalledWith(expect.anything(), { forceTemplate: false });
   });
 });
+
+const pair = [{ symbol: "BTC", amountUsd: 1 }, { symbol: "AAPL", amountUsd: 2 }];
+
+test.each([true, [1], "0x10", Number.MAX_VALUE])("异常金额在取数前拦截 %j", async (amount) => {
+  const deps = makeDeps();
+  const res = await handleCheck({ positions: [{ ...pair[0], amountUsd: amount as number }, pair[1]] }, deps);
+  expect(res.status).toBe(400);
+  expect(deps.resolveSeries).not.toHaveBeenCalled();
+});
+
+test("仅基准使用快照也标记演示", async () => {
+  const deps = makeDeps();
+  deps.resolveSeries.mockImplementation(({symbol}) => ({series: genSeries(symbol), mode: symbol === "^HSI" ? "snapshot" : "live"}));
+  expect((await (await handleCheck({positions: pair}, deps)).json()).engine.dataMode).toBe("snapshot");
+});
+
+test("引擎拒绝不完整行情后停止生成报告", async () => {
+  const deps = makeDeps();
+  deps.compose.mockImplementation(() => { throw new Error("alignment"); });
+  expect((await handleCheck({positions: pair}, deps)).status).toBe(502);
+  expect(deps.generateReport).not.toHaveBeenCalled();
+});

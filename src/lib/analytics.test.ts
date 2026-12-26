@@ -44,3 +44,8 @@ describe("analytics.track", () => {
     expect(String(getAnonId()).length).toBeGreaterThan(0);
   });
 });
+
+test("嵌套持仓与派生金额不进入事件队列", () => {
+  track("portfolio_submitted", { positions: [{ amountUsd: 1234 }], var95Usd: 888, lossUsd: 111 });
+  expect(getEvents().at(-1)?.props).toEqual({});
+});

@@ -37,7 +37,8 @@ export function stressScenarios(input: ScenarioInput): ScenarioResult[] {
     if (p.symbol === leader.symbol) return -0.5;
     if (leaderVol === 0) return 0;
     const corr = correlations[leader.symbol]?.[p.symbol] ?? 0;
-    return corr * ((perAssetVol[p.symbol] ?? 0) / leaderVol) * -0.5;
+    // 仅支持正金额的现货持仓，单一资产最多跌至零。
+    return Math.max(-1, corr * ((perAssetVol[p.symbol] ?? 0) / leaderVol) * -0.5);
   });
   const halving = positions.reduce((acc, p, i) => acc + p.weight * shocks[i], 0);
 

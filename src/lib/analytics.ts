@@ -22,7 +22,7 @@ const RING_SIZE = 100;
 let ring: TrackedEvent[] = [];
 let anonId: string | null = null;
 
-const STRIPPED_KEYS = new Set(["amountUsd", "amount", "usd"]);
+const SENSITIVE_KEY = /amount|usd|balance|portfolioValue/i;
 
 /** 落库分发器：生产环境由 Vercel Analytics 承载，测试可注入 mock。 */
 type Dispatcher = (event: EventName, props: Record<string, unknown>) => void;
@@ -48,7 +48,7 @@ function defaultDispatcher(event: EventName, props: Record<string, unknown>): vo
 
 export function getAnonId(): string {
   if (anonId) return anonId;
-  if (typeof localStorage !== "undefined") {
+  try {
     const stored = localStorage.getItem("rf_anon_id");
     if (stored) {
       anonId = stored;
@@ -58,22 +58,18 @@ export function getAnonId(): string {
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    try {
-      localStorage.setItem("rf_anon_id", generated);
-    } catch {
-      // 隐私模式等：仅内存使用
-    }
     anonId = generated;
-    return generated;
+    localStorage.setItem("rf_anon_id", generated);
+  } catch {
+    anonId ??= "anonymous";
   }
-  anonId = "anon-server";
   return anonId;
 }
 
 export function track(event: EventName, props: Record<string, unknown> = {}): void {
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(props)) {
-    if (!STRIPPED_KEYS.has(k)) clean[k] = v;
+    if (!SENSITIVE_KEY.test(k) && (typeof v === "boolean" || typeof v === "number" || typeof v === "string")) clean[k] = v;
   }
   ring.push({ event, props: clean, anonId: getAnonId(), ts: Date.now() });
   if (ring.length > RING_SIZE) ring.shift();

@@ -92,3 +92,24 @@ describe("composeFromSeries", () => {
     expect(walkFinite(r)).toEqual([]);
   });
 });
+
+test("单品种波动率保留非股票交易日的加密资产涨跌", () => {
+  const positions = [{ ...POSITIONS[0], amountUsd: 75000 }, POSITIONS[2]];
+  const dates = SERIES.AAPL.dates.slice(0, 4);
+  const series = {
+    AAPL: { symbol: "AAPL", dates: [dates[0], dates[2], dates[3]], closes: [100, 110, 99] },
+    BTC: { symbol: "BTC", dates, closes: [100, 100, 110, 99] },
+  };
+  const out = composeFromSeries(positions, series, BENCHMARKS, STRESS);
+  // 对齐相关为 1；BTC 日收益 [0, +10%, -10%]，AAPL [+10%, -10%]。
+  expect(out.scenarios[2].lossPct).toBeCloseTo(0.375 + 0.125 * Math.sqrt((2 / 3) * 365 / 252));
+});
+
+test("报告样本只计共同日收益，拒绝单一收益或非有限结果", () => {
+  const out = composeFromSeries(POSITIONS, SERIES, BENCHMARKS, STRESS);
+  expect(out.sample).toEqual({ start: SERIES.AAPL.dates[0], end: SERIES.AAPL.dates[59], returns: 59 });
+  const short = { ...SERIES.AAPL, dates: SERIES.AAPL.dates.slice(0, 2), closes: [100, 90] };
+  expect(() => composeFromSeries(POSITIONS, {...SERIES, AAPL: short}, BENCHMARKS, STRESS)).toThrow();
+  const extreme = {...SERIES.AAPL, closes: [Number.MIN_VALUE, ...SERIES.AAPL.closes.slice(1)]};
+  expect(() => composeFromSeries(POSITIONS, {...SERIES, AAPL: extreme}, BENCHMARKS, STRESS)).toThrow();
+});

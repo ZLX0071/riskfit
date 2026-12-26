@@ -76,3 +76,10 @@ describe("alignSeries", () => {
     expect(() => alignSeries([a, b])).toThrow("no common dates");
   });
 });
+
+test("只填补内部空洞，不把过期快照外推到最新股票日期", () => {
+  const stale = s("BTC", ["2025-10-06", "2025-10-08"], [100, 150]);
+  const result = alignSeries([stock, stale], new Set(["BTC"]));
+  expect(result.dates).toEqual(stock.dates.slice(0, 3));
+  expect(result.returns.BTC).toEqual([0, 0.5]);
+});

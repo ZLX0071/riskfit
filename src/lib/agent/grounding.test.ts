@@ -67,3 +67,16 @@ describe("checkGrounding", () => {
     expect(checkGrounding("波动率大约 15.8%", allow).ok).toBe(false);
   });
 });
+
+test("白名单里的评分、年份和安全数字不能作为美元或整万金额的证据", () => {
+  const allow = buildAllowlist([{ ok: true, text: TOOL_RESULT }]);
+  expect(checkGrounding("市值 4 万美元，即 $40,000", allow).ok).toBe(true);
+  for (const text of ["市值 3 万", "市值 3.8 万", "损失 ２０２２ 美元", "损失 $4,000,000", "亏损 3.8%"]) {
+    expect(checkGrounding(text, allow).ok, text).toBe(false);
+  }
+});
+
+test("用户在未知代码中夹带的数字不能经错误回显进入白名单", () => {
+  const allow = buildAllowlist([{ ok: false, text: "存在无法识别的代码：XYZ98765（请从预置资产中选择）" }]);
+  expect(checkGrounding("结果是 98765", allow).ok).toBe(false);
+});

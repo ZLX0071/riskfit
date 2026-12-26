@@ -13,6 +13,7 @@ export async function fetchStockDaily(
   const period2 = opts.period2 ?? nowSec;
   const url = `${BASE}/${encodeURIComponent(providerSymbol)}?period1=${period1}&period2=${period2}&interval=1d&events=history`;
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(4000),
     headers: { "User-Agent": "Mozilla/5.0 (compatible; RiskFit/0.1)", Accept: "application/json" },
   });
   if (!res.ok) throw new Error(`yahoo: HTTP ${res.status} for ${providerSymbol}`);

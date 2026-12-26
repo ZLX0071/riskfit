@@ -28,3 +28,11 @@ describe("share-url", () => {
     expect(decodePositions("AAPL:100,FAKE:xyz")).toBeNull();
   });
 });
+
+test("小数往返、合并同代码、拒绝未知代码和残缺行", () => {
+  const pair = [{symbol:"BTC", amountUsd:0.25},{symbol:"AAPL", amountUsd:1.09}];
+  expect(decodePositions(encodePositions(pair))).toEqual(pair);
+  expect(decodePositions("btc:0.2,BTC:0.05,AAPL:1.09")).toEqual(pair);
+  expect(decodePositions("BTC:1,FAKE:2")).toBeNull();
+  expect(decodePositions("BTC:1,AAPL:2,")).toBeNull();
+});

@@ -28,8 +28,8 @@ function stockPeriods(window: DataWindow, nowMs: number): { period1: number; per
 }
 
 function cryptoPeriods(window: DataWindow, nowMs: number): { startTime: number; endTime: number } {
-  if (window === "y2008") return { startTime: SEC("2007-10-01") * 1000, endTime: SEC("2009-04-01") * 1000 };
-  if (window === "y2022") return { startTime: SEC("2022-01-01") * 1000, endTime: SEC("2023-01-01") * 1000 };
+  if (window === "y2008") return { startTime: SEC("2007-10-01") * 1000, endTime: SEC("2009-04-01") * 1000 - 1 };
+  if (window === "y2022") return { startTime: SEC("2022-01-01") * 1000, endTime: SEC("2023-01-01") * 1000 - 1 };
   return { startTime: nowMs - 365 * DAY * 1000, endTime: nowMs };
 }
 

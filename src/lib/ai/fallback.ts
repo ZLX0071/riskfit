@@ -6,7 +6,7 @@ const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
 
 export function templateReport(engine: EngineOutput): AiReport {
   const m = engine.metrics;
-  const summary = `你的组合风险体质分 ${engine.score.total}/10（10 为最高风险）。年化波动率约 ${pct(m.annualVol)}；VaR(95%) 口径下，单日最大可能亏损约 ${pct(m.var95Pct)}（约 $${Math.round(m.var95Usd)}）。从历史窗口看，组合最大回撤曾达 ${pct(m.maxDrawdown)}。`;
+  const summary = `你的组合风险体质分 ${engine.score.total}/10（10 为最高风险）。年化波动率约 ${pct(m.annualVol)}；VaR(95%) 口径下，历史单日亏损阈值约 ${pct(m.var95Pct)}（约 $${Math.round(m.var95Usd)}），实际亏损可能更高。从历史窗口看，组合最大回撤曾达 ${pct(m.maxDrawdown)}。`;
 
   const worst = [...engine.score.detail]
     .map((d) => ({ ...d, impact: d.score * d.weight }))
@@ -19,7 +19,7 @@ export function templateReport(engine: EngineOutput): AiReport {
 
   // detail 不足 3 条时用指标语句补齐，保证"三个风险点"契约
   const padPool = [
-    `VaR(95%) 口径下单日最大可能亏损约 ${pct(m.var95Pct)}（约 $${Math.round(m.var95Usd)}）。`,
+    `VaR(95%) 口径下历史单日亏损阈值约 ${pct(m.var95Pct)}（约 $${Math.round(m.var95Usd)}）。`,
     `从历史窗口看，组合最大回撤曾达 ${pct(m.maxDrawdown)}，极端时期亏损可能显著。`,
     `组合平均两两相关 ${m.avgPairwiseCorr.toFixed(2)}，大跌时资产可能同向波动。`,
   ];
@@ -29,7 +29,7 @@ export function templateReport(engine: EngineOutput): AiReport {
   }
 
   const selfChecks = [
-    `你的现金或其他储备，能否扛住约 ${pct(m.maxDrawdown)} 的组合回撤而不被迫卖出？`,
+    `你的现金或其他储备，能否扛住约 ${pct(m.maxDrawdown)} 的组合回撤并维持日常开支？`,
     `第一大持仓占比 ${pct(m.topWeight)}，如果它腰斩，你的整体资产会受多大影响？`,
     `组合平均两两相关 ${m.avgPairwiseCorr.toFixed(2)}——大跌的时候，这些资产真的能互相分散吗？`,
   ];

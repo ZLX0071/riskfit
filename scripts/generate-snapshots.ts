@@ -20,7 +20,7 @@ function stockPeriods(window: Window): { period1: number; period2: number } {
 }
 
 function cryptoPeriods(window: Window): { startTime: number; endTime: number } {
-  if (window === "y2022") return { startTime: sec("2022-01-01") * 1000, endTime: sec("2023-01-01") * 1000 };
+  if (window === "y2022") return { startTime: sec("2022-01-01") * 1000, endTime: sec("2023-01-01") * 1000 - 1 };
   return { startTime: Date.now() - 365 * DAY * 1000, endTime: Date.now() };
 }
 

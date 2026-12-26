@@ -1,1 +1,41 @@
 @import "tailwindcss";
+
+body {
+  background: #f4f7f5;
+  color: #193933;
+  font-variant-numeric: tabular-nums;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+button:enabled, summary { cursor: pointer; }
+:focus-visible { outline: 3px solid #006957; outline-offset: 3px; }
+.panel {
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid #dce6e0;
+  background: white;
+  border-radius: 18px;
+  box-shadow: 0 5px 20px #12382d05;
+}
+.panel h2 { font-size: 18px; font-weight: 650; }
+.panel input { background: #fbfcfc; border: 1px solid #becfc8; border-radius: 9px; padding: 10px; }
+.asset { border: 1px solid #d5dfdb; border-radius: 10px; padding: 9px 0; font-size: 13px; font-weight: 550; }
+.asset small { color: #506962; margin-top: 2px; }
+.asset:hover:enabled { border-color: #11795e; }
+.asset[aria-pressed=true], .primary { background: #095c4d; color: white; border-color: #095c4d; }
+.asset[aria-pressed=true] small { color: #b5edda; }
+.primary { border-radius: 12px; padding: 14px; font-weight: 600; }
+.primary:enabled:hover { background: #063e35; }
+.primary:disabled { background: #e2ebe6; color: #49645c; }
+.asset:disabled { opacity: .55; }
+.score { background: #093e38; color: white; }
+.score span, .score p { color: inherit; }
+.score p { color: #d6f1e6; line-height: 1.8; }
+.score button { color: #c1f5bf; border-color: #c1f5bf; }
+.score button:hover { background: #ffffff18; }
+main .text-slate-400 { color: #596b78; }
+main .score span { color: white; }
+main .score p { color: #d6f1e6; }
+main .text-red-500 { color: #b72037; }
+main .text-2xl { overflow-wrap: anywhere; }
+
+.hero :focus-visible, .score :focus-visible { outline-color: #fff1a8; }
+.hero > svg { mask-image: linear-gradient(to right, transparent, #000 85%); }

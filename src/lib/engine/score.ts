@@ -19,7 +19,7 @@ const CONFIG: MetricConfig[] = [
 
 function bandScore(raw: number, c: MetricConfig): number {
   const [t1, t2, t3] = c.t;
-  if (raw < t1) return 1 + (raw / t1) * 1;
+  if (raw < t1) return 1 + Math.max(0, raw) / t1;
   if (raw < t2) return 3 + ((raw - t1) / (t2 - t1)) * 1;
   if (raw < t3) return 5 + ((raw - t2) / (t3 - t2)) * 2;
   return Math.min(10, 8 + ((raw - t3) / (c.capAt - t3)) * 2);

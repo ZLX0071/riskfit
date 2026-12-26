@@ -44,3 +44,18 @@ describe("parseBinanceKlines", () => {
     expect(() => parseBinanceKlines([], "BTCUSDT")).toThrow();
   });
 });
+
+test.each([0, -10, Infinity, NaN])("拒绝非正或非有限价格 %s", (bad) => {
+  const timestamp = [1700000000, 1700086400, 1700172800];
+  const indicators = { quote: [{ close: [100, bad, 101] }] };
+  expect(() => parseYahooChart({ chart: { result: [{ timestamp, indicators }] } }, "AAPL")).toThrow();
+  const rows = timestamp.map((t, i) => [t * 1000, "", "", "", i === 1 ? bad : 100]);
+  expect(() => parseBinanceKlines(rows, "BTC")).toThrow();
+});
+
+test("拒绝乱序、重复或无效日期", () => {
+  const row = [1700006400000, "", "", "", "100"];
+  for (const t of [null, 1700006400000, 1699920000000]) {
+    expect(() => parseBinanceKlines([row, [t, "", "", "", "101"]], "BTC")).toThrow();
+  }
+});

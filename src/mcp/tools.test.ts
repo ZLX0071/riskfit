@@ -1,7 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { runCheckup, listSupportedAssets, READING_GUIDE } from "./tools";
 import { composeFromSeries } from "@/lib/engine";
-import type { AssetDef, PriceSeries } from "@/lib/types";
+import type { AssetDef } from "@/lib/assets";
+import type { PriceSeries } from "@/lib/types";
 import type { ResolveFn } from "@/lib/api/engine-inputs";
 
 function genSeries(symbol: string): PriceSeries {
@@ -92,4 +93,9 @@ describe("portfolio_risk_checkup", () => {
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toContain("暂不可用");
   });
+});
+
+test("拒绝合并后超出安全范围的金额", async () => {
+  const out = await runCheckup({ positions: [...DEMO, {...DEMO[0], amountUsd: Number.MAX_SAFE_INTEGER}] }, { resolveSeries: makeResolver(), compose: composeFromSeries });
+  expect(out).toEqual({ok:false, error:"金额过大，请检查美元市值"});
 });

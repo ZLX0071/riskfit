@@ -24,8 +24,8 @@ export async function POST(req: Request) {
   const origin = req.headers.get("origin");
   if (origin) {
     try {
-      const host = new URL(origin).hostname;
-      const ok = host === "riskfit-liard.vercel.app" || host === "localhost" || host.endsWith(".vercel.app");
+      const source = new URL(origin);
+      const ok = source.host === req.headers.get("host") && ["http:", "https:"].includes(source.protocol);
       if (!ok) {
         return new Response(JSON.stringify({ error: "非法来源" }), {
           status: 403,

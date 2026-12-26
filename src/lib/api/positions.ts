@@ -11,12 +11,19 @@ export type NormalizeResult =
 export function normalizePositions(raw: unknown): NormalizeResult {
   const list = Array.isArray(raw) ? raw : [];
   const merged = new Map<string, Position>();
+  let total = 0;
   for (const p of list) {
     const item = p as { symbol?: unknown; amountUsd?: unknown } | null;
-    const asset = findAsset(String(item?.symbol ?? ""));
-    if (!asset) return { ok: false, error: `存在无法识别的代码：${item?.symbol ?? "空"}（请从预置资产中选择）` };
-    const amount = Number(item?.amountUsd);
+    const symbol = typeof item?.symbol === "string" ? item.symbol.trim() : "";
+    const asset = findAsset(symbol);
+    if (!asset) return { ok: false, error: `存在无法识别的代码：${symbol || "空"}（请从预置资产中选择）` };
+    const rawAmount = item?.amountUsd;
+    const amount = typeof rawAmount === "number" ? rawAmount :
+      typeof rawAmount === "string" && /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(rawAmount.trim())
+        ? Number(rawAmount) : NaN;
     if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: `金额必须大于 0：${asset.symbol}` };
+    total += amount;
+    if (total > Number.MAX_SAFE_INTEGER) return { ok: false, error: "金额过大，请检查美元市值" };
     const prev = merged.get(asset.symbol);
     merged.set(asset.symbol, {
       symbol: asset.symbol,
