@@ -135,7 +135,7 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear, s
       </div>
       {rows && <div className="flex flex-wrap items-start justify-between gap-3">
         <button className="primary px-5" onClick={()=>{setTab("模拟实验室");window.scrollTo(0,0);}}>进入模拟实验室 →</button>
-        <SavePortfolio rows={rows} engine={engine}/>
+        <SavePortfolio rows={rows} simulation={simulation} engine={engine}/>
       </div>}
       {/* 指标卡 */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">

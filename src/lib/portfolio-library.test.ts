@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
+import { withPlanLock, deleteHistory, readPlans, renamePlan, deletePlan, LESSONS, LIBRARY_KEY, readLibrary, savePlan } from "./portfolio-library";
 
 function memory(raw: string | null = null) {
   return {
@@ -100,4 +100,44 @@ test("损坏的单条基线被隔离，重写不透传金额", () => {
   expect(readPlans(store)).toEqual({ damaged: true, records: [{ rows, name: "", history: [baseline] }] });
   renamePlan(store, rows, "冬季");
   expect(store.getItem()).not.toContain("75319");
+});
+
+test("同源写入串行，排队期间其他标签删除的方案不会因保存基线而恢复", async () => {
+  const rows = LESSONS[1].rows;
+  const other = LESSONS[2].rows;
+  const store = memory(JSON.stringify([rows, other]));
+  const [first, second] = readPlans(store).records;
+  let queue = Promise.resolve();
+  const request = vi.fn((_name: string, change: () => unknown) => {
+    const result = queue.then(change);
+    queue = result.then(() => {}, () => {});
+    return result;
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  try {
+    const deletion = withPlanLock(store, first, () => deletePlan(store, rows, first));
+    const save = withPlanLock(store, first, () => savePlan(store, rows, baseline));
+    const rename = withPlanLock(store, second, () => renamePlan(store, other, "复查"));
+    expect(store.setItem).not.toHaveBeenCalled();
+    const results = await Promise.allSettled([deletion, save, rename]);
+    expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    expect(request.mock.calls.map(([name]) => name)).toEqual(Array(3).fill(LIBRARY_KEY));
+    expect(readPlans(store).records).toEqual([{ ...second, name: "复查" }]);
+    await expect(withPlanLock(store, second, () => renamePlan(store, other, "失效改名")))
+      .rejects.toThrow("其他标签页");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("无 Web Locks 时只读，不尝试无保护写入", async () => {
+  const store = memory();
+  vi.stubGlobal("navigator", {});
+  try {
+    await expect(withPlanLock(store, undefined, () => savePlan(store, LESSONS[1].rows)))
+      .rejects.toThrow("暂时只读");
+    expect(store.setItem).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

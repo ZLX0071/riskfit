@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { compareHistory, type HistorySnapshot } from "@/lib/engine/history";
-import { deleteHistory, samePlan, type Allocation, type Plan } from "@/lib/portfolio-library";
+import { withPlanLock, planWriteError, deleteHistory, samePlan, type Allocation, type Plan } from "@/lib/portfolio-library";
+import RiskDrivers from "./RiskDrivers";
+import type { EngineOutput, SimulationData } from "@/lib/types";
 import { modeLabel } from "./scenario-baseline";
 
 function stamp(snapshot: HistorySnapshot) {
@@ -23,6 +25,8 @@ function Source({ title, data }: { title: string; data: HistorySnapshot }) {
 }
 
 interface Props {
+  engine: EngineOutput;
+  simulation?: SimulationData;
   plans: Plan[];
   allocation: Allocation;
   current: HistorySnapshot;
@@ -30,7 +34,7 @@ interface Props {
   composition: (rows: Allocation) => string;
 }
 
-export default function HistoryComparison({ plans, allocation, current, refresh, composition }: Props) {
+export default function HistoryComparison({ engine, simulation, plans, allocation, current, refresh, composition }: Props) {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const choices = plans.flatMap((plan, i) => plan.history.map(data => ({
@@ -42,14 +46,14 @@ export default function HistoryComparison({ plans, allocation, current, refresh,
     ?? choices.find(c => c.matches && c.data.generatedAt < current.generatedAt);
   if (!choices.length) return null;
   const result = choice && compareHistory(choice.data, current, choice.matches);
-  function remove() {
+  async function remove() {
     if (!choice || !confirm("删除所选历史基线？方案名称与权重将保留。")) return;
     try {
-      deleteHistory(localStorage, choice.plan.rows, choice.data);
+      await withPlanLock(localStorage, choice.plan, () => deleteHistory(localStorage, choice.plan.rows, choice.data));
       setSelected("");
       setError("");
       refresh();
-    } catch { setError("删除失败，请检查存储权限。"); }
+    } catch (error) { setError(planWriteError(error, "删除失败，请检查存储权限。")); }
   }
 
   return <section aria-label="历史对照" className="panel mt-4">
@@ -72,6 +76,7 @@ export default function HistoryComparison({ plans, allocation, current, refresh,
           <p>所选基线就是本次报告。下次重新体检后可查看变化。</p>}
         {result.notes.map(note => <p key={note}>{note}</p>)}
       </div>
+      <RiskDrivers key={choice.id} before={choice.data} oldRows={choice.plan.rows} engine={engine} simulation={simulation} />
       <table className="w-full table-fixed text-right text-xs tabular-nums sm:text-sm">
         <thead className="text-slate-600"><tr>
           <th className="w-[29%] py-2 text-left">风险指标</th><th>历史</th><th>本次</th><th className="w-[26%]">变化</th>

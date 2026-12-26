@@ -91,6 +91,30 @@ function sameReport(a: HistorySnapshot, b: HistorySnapshot) {
   return a.generatedAt === b.generatedAt && a.simulated === b.simulated;
 }
 
+class PlanConflict extends Error {}
+
+export function planWriteError(error: unknown, fallback: string) {
+  return error instanceof PlanConflict ? error.message : fallback;
+}
+
+// All browser mutations share this exclusive origin lock. Only compare the
+// affected plan: changes to unrelated plans must survive the re-read.
+export async function withPlanLock<T>(store: Store, expected: Plan | undefined, change: () => T) {
+  if (!navigator.locks?.request) {
+    throw new PlanConflict("当前浏览器无法安全协调多个标签页，本机方案暂时只读。请在支持 Web Locks 的安全环境中打开。");
+  }
+  return navigator.locks.request(LIBRARY_KEY, () => {
+    if (expected) {
+      const current = readPlans(store).records.find(p => samePlan(p.rows, expected.rows));
+      if (!current || current.name !== expected.name ||
+          expected.history.some(h => !current.history.some(c => sameReport(c, h)))) {
+        throw new PlanConflict("方案已在其他标签页更改或删除，请重新核对。");
+      }
+    }
+    return change();
+  });
+}
+
 // One atomic write. Leave plain, unnamed weight-only entries in the original format.
 function write(store: Store, records: Plan[]) {
   if (!records.length) store.removeItem(LIBRARY_KEY);

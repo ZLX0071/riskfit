@@ -9,7 +9,8 @@ process.env.NEXT_TELEMETRY_DISABLED = "1";
 const app = require("next")({ dev: false, hostname: "127.0.0.1" });
 
 async function exercise(browser, base, width) {
-  const p = await browser.newPage({ viewport: { width, height: 900 } });
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const p = await context.newPage();
   p.setDefaultTimeout(7000);
   const errors = [];
   let calls = 0;
@@ -131,6 +132,7 @@ async function exercise(browser, base, width) {
   // Promote a legacy allocation to a named plan without retaining the USD input.
   const beforeSave = calls;
   await click("保存为历史基线");
+  await see("已冻结本次结果");
   await click("保存为历史基线");
   await see("这份基线已保存");
   const [saved] = JSON.parse(await storage());
@@ -142,6 +144,7 @@ async function exercise(browser, base, width) {
   const planName = "秋季复查";
   await p.getByRole("textbox",{name:"方案名称"}).fill(planName);
   await click("确认命名");
+  await see(planName);
   const plans = JSON.parse(await storage());
   assert.equal(plans[0].name,planName);
   assert.deepEqual(plans[0].history,saved.history);
@@ -167,6 +170,8 @@ async function exercise(browser, base, width) {
   const localDay = await p.evaluate(iso => new Date(iso).toLocaleDateString("sv-SE"), yesterday);
   assert(summary.includes(localDay) && summary.includes("样本区间和数量未变"),summary);
   assert.deepEqual(JSON.parse(await storage()),plans,"rechecking must not alter a baseline");
+  const drivers = history.getByRole("region",{name:"风险变化原因"});
+  assert.match(await drivers.innerText(),/两步均无变化/);
   await snap("history");
   p.once("dialog",dialog=>dialog.accept());
   await click("删除这条基线");
@@ -178,17 +183,33 @@ async function exercise(browser, base, width) {
   await click("模拟实验室");
   await btc.fill("5100");
   await click("保存为历史基线");
+  await see("已冻结本次结果");
   const trial = JSON.parse(await storage())[0];
   assert.equal(trial.history[0].simulated,true);
   assert.doesNotMatch(await storage(),/amountUsd|var95Usd|lossUsd/);
   await click("风险总览");
-  const picker = history.getByRole("combobox");
+  const picker = history.getByRole("combobox",{name:"选择历史基线"});
   await picker.selectOption({index:1});
   await see("差异不能只归因于行情");
+  const analysisCalls = calls, analysisStorage = await storage();
+  const metric = drivers.getByRole("combobox",{name:"分析指标"});
+  assert.match(await drivers.innerText(),/总变化 -5.90 个百分点/);
+  assert.equal(await metric.locator("option").count(),7);
+  assert(!(await metric.innerText()).includes("腰斩"));
+  await drivers.locator("summary").click();
+  assert.match(await drivers.innerText(),/BTC -41.00 个百分点/);
   await snap("mixed");
+  await metric.selectOption({label:"风险体质分"});
+  assert.match(await drivers.innerText(),/总变化 -1.2 分/);
+  await metric.selectOption({label:"最大持仓占比"});
+  assert.match(await drivers.innerText(),/总变化 -3.00 个百分点/);
+  assert.equal(calls,analysisCalls);
+  assert.equal(await storage(),analysisStorage);
   await click("保存为历史基线");
+  await see("已冻结本次结果");
   await picker.selectOption({index:1});
   await see("所选基线就是本次报告");
+  assert.equal(await metric.inputValue(),"年化波动率");
   await picker.selectOption({index:0});
   await see("差异不能只归因于行情");
   await click("生成分享卡片");
@@ -197,12 +218,20 @@ async function exercise(browser, base, width) {
   assert(!(await dialog.innerText()).includes(planName));
   await click("关闭");
   await click("新建组合");
+  await p.getByRole("button",{name:/单一持仓集中/}).click();
+  await click("开始体检 →");
+  await picker.selectOption({index:1});
+  await see("两次标的不同");
+  assert.equal(await metric.count(),0);
+  await snap("different");
+  await click("新建组合");
   p.once("dialog",d=>d.dismiss());
   await click("删除方案 1");
   assert.equal(JSON.parse(await storage()).length,2);
   for (let i = 0; i < 2; i++) {
     p.once("dialog",d=>d.accept());
     await click("删除方案 1");
+    await p.waitForFunction(n => (JSON.parse(localStorage.getItem("riskfit.weights.v1")) || []).length === n,1-i);
   }
   assert.equal(await storage(),null);
   for (const lesson of ["跨市场组合","单一持仓集中","加密资产联动"]) {
@@ -234,9 +263,58 @@ async function exercise(browser, base, width) {
     else { await see("-50.00%"); await see("150.00%"); }
     await snap(contributions[0]===null?"flat":"negative");
   }
+  // Fixture: old estimate 25%, old mix on current sample 27.01%, new mix 21.11%.
+  const prior = structuredClone(trial);
+  prior.history[0].annualVol = 0.25;
+  prior.history[0].generatedAt = yesterday;
+  prior.history[0].sample.start = "2024-01-02";
+  await p.evaluate(data=>localStorage.setItem("riskfit.weights.v1",JSON.stringify(data)),[prior,stored[0]]);
+  await p.goto(base+"/check");
+  await p.getByText("载入方案 2").click();
+  await click("开始体检 →");
+  await picker.selectOption({index:1});
+  await see("两步影响方向相反");
+  const offset = await drivers.innerText();
+  for (const value of ["+2.01 个百分点","-5.90 个百分点","-3.89 个百分点"]) assert(offset.includes(value),offset);
+  await snap("offset");
+  await p.evaluate(()=>localStorage.removeItem("riskfit.weights.v1"));
+  // Two real tabs queue a delete followed by a stale save on the same origin.
+  if (width === 390) {
+    await p.goto(base+"/check?example=1");
+    await click("保存权重到本机");
+    await see("已保存，可在持仓页载入");
+    const other = await p.context().newPage();
+    await other.route("**/*",r=>r.request().url().startsWith(base+"/") ? r.continue() : r.abort());
+    await other.goto(base+"/check");
+    const key = "riskfit.weights.v1";
+    const pending = count => p.waitForFunction(async ([key,count]) =>
+      (await navigator.locks.query()).pending.filter(l=>l.name===key).length===count,[key,count]);
+    await p.evaluate(key=>new Promise(ready=>{
+      navigator.locks.request(key,()=>new Promise(release=>{
+        window.releasePlanLock=release;
+        ready();
+      }));
+    }),key);
+    try {
+      await other.getByRole("button",{name:"删除方案 1"}).click();
+      await pending(1);
+      await click("保存为历史基线");
+      await pending(2);
+    } finally {
+      await p.evaluate(()=>window.releasePlanLock());
+    }
+    await see("方案已在其他标签页更改或删除");
+    assert.equal(await storage(),null);
+    await other.close();
+    await p.evaluate(()=>Object.defineProperty(navigator,"locks",{value:undefined}));
+    await click("保存权重到本机");
+    await see("本机方案暂时只读");
+    assert.equal(await storage(),null);
+    console.log("Web Locks concurrent tabs and read-only fallback PASS");
+  }
   assert.deepEqual(errors,[]);
   console.log(width,"PASS");
-  await p.close();
+  await context.close();
 }
 
 async function main() {
