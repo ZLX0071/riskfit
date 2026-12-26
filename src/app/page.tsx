@@ -28,7 +28,7 @@ export default function Home() {
         {[
           ["风险体质分", "查看各项指标的权重和得分，了解风险来源。"],
           ["资产相关性", "用热力图查看持仓之间的联动程度。"],
-          ["压力情景", "对照历史下跌与假设冲击下的估算损失。"],
+          ["压力情景", "修改持仓后，对比两组持仓在同一情景下的损失比例。"],
         ].map(([title, copy]) => (
           <div key={title} className="border-t border-emerald-900/20 pt-4">
             <h2 className="font-semibold text-emerald-950">{title}</h2>
@@ -37,7 +37,7 @@ export default function Home() {
         ))}
       </section>
       <footer className="mt-8 border-t border-emerald-900/20 pt-5 text-sm leading-6 text-slate-800">
-        <p><strong>持仓隐私</strong>　服务器根据资产代码和市值计算风险。启用 AI 解读时，只向模型发送资产代码、类别和风险指标，不发送持仓金额。</p>
+        <p><strong>持仓隐私</strong>　服务器根据资产代码和市值计算风险。公开网页版使用内置规则生成解读，不调用 AI 模型。</p>
         <p className="mt-2"><strong>风险提示</strong>　本工具仅用于风险教育，不构成投资建议。历史表现不代表未来。</p>
       </footer>
     </main>

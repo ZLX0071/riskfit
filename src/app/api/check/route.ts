@@ -1,7 +1,10 @@
 import { handleCheck } from "@/lib/api/check";
 import { createRateLimiter, createDailyBudget } from "@/lib/security/guard";
+import { loadSnapshot } from "@/lib/data/snapshots";
 import { resolveSeries } from "@/lib/data/resolver";
 import { composeFromSeries } from "@/lib/engine";
+import { allowLocalInference } from "@/lib/api/model-policy";
+import { templateReport } from "@/lib/ai/fallback";
 import { generateReport } from "@/lib/ai/generate";
 
 // 行情源（Yahoo/Binance）对美区数据中心 IP 限制较多：优先香港/新加坡节点
@@ -49,12 +52,21 @@ export async function POST(req: Request) {
       headers: { "Content-Type": "application/json" },
     });
   }
-  return handleCheck(body as { positions?: { symbol?: string; amountUsd?: number }[] }, {
-    resolveSeries,
+  const offline = process.env.RISKFIT_OFFLINE === "1";
+  const localAI = allowLocalInference(req);
+  const result = await handleCheck(body as { positions?: { symbol?: string; amountUsd?: number }[] }, {
+    resolveSeries: offline ? async (asset, window) => {
+      const series = loadSnapshot(asset.symbol, window);
+      if (!series) throw new Error("本地快照不包含该标的");
+      return { series, mode: "snapshot" };
+    } : resolveSeries,
     compose: composeFromSeries,
-    generateReport,
-    limiter,
-    aiBudget,
+    generateReport: localAI ? generateReport : async engine => templateReport(engine),
+    limiter: offline ? undefined : limiter,
+    aiBudget: localAI ? aiBudget : undefined,
     ip: clientIp(req),
   });
+  result.headers.set("Cache-Control", "private, no-store");
+  result.headers.set("X-RiskFit-Mode", localAI ? "local-opt-in" : "rules-only");
+  return result;
 }

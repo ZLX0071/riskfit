@@ -9,6 +9,7 @@ import { ASSET_CATALOG, findAsset } from "@/lib/assets";
 import { decodePositions } from "@/lib/share-url";
 import { track } from "@/lib/analytics";
 import PositionEditor, { type Holding } from "@/components/PositionEditor";
+import { captureBaseline, type Baseline } from "@/components/scenario-baseline";
 import ReportView from "@/components/ReportView";
 
 type Mode = "edit" | "loading" | "report";
@@ -20,6 +21,7 @@ function CheckFlow() {
   const [mode, setMode] = useState<Mode>("edit");
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [report, setReport] = useState<{ engine: EngineOutput; ai: AiReport } | null>(null);
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const autoRan = useRef(false);
@@ -111,6 +113,13 @@ function CheckFlow() {
     return null;
   };
 
+  function edit() {
+    if (window.location.hash) window.history.replaceState(null, "", "/check");
+    setReport(null);
+    setMode("edit");
+    window.scrollTo(0, 0);
+  }
+
   if (mode === "loading") {
     return (
       <div role="status" className="flex min-h-[60vh] flex-col items-center justify-center gap-6">
@@ -131,24 +140,32 @@ function CheckFlow() {
       {mode === "report" && report ? (
         <>
           <div className="flex items-center justify-between">
-            <button className="text-emerald-800" onClick={() => {setMode("edit"); setReport(null);}}>← 修改持仓</button>
-            <button className="text-sm text-slate-600" onClick={() => {setHoldings([]); setMode("edit"); setReport(null);}}>新建组合</button>
+            <button className="text-emerald-800" onClick={edit}>← 修改持仓</button>
+            <button className="text-sm text-slate-600" onClick={() => {setHoldings([]); setBaseline(null); edit();}}>新建组合</button>
           </div>
-          <ReportView engine={report.engine} ai={report.ai} />
+          <ReportView engine={report.engine} ai={report.ai} baseline={baseline}
+            onCompare={() => {setBaseline(captureBaseline(report.engine)); edit();}}
+            onClear={() => setBaseline(null)} />
         </>
       ) : (
         <>
           <div>
             <h1 className="text-2xl font-bold text-slate-900">输入你的持仓</h1>
-            <p className="mt-1 text-sm leading-6 text-slate-800">选择 2–8 项资产。持仓会提交到服务器计算，AI 解读仅接收标的与风险指标，不发送金额。刷新后需重新填写。</p>
+            <p className="mt-1 text-sm leading-6 text-slate-800">选择 2–8 项资产。资产代码和市值提交到服务器计算。公开网页版使用内置规则，不调用 AI 模型。刷新后需重新填写。</p>
           </div>
+          {baseline && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-100 px-4 py-3 text-sm text-emerald-950">
+              <p>已保留原组合情景，修改后再次体检即可比较。</p>
+              <button className="py-1 font-semibold underline" onClick={() => setBaseline(null)}>取消比较</button>
+            </div>
+          )}
+          {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
           <PositionEditor
             holdings={holdings}
             onToggle={toggle}
             onAmount={(symbol, amount) => {setError(null); setHoldings((prev) => prev.map((h) => (h.symbol === symbol ? { ...h, amountUsd: amount } : h))); }}
             onManualAdd={manualAdd}
             onSubmit={() => void run(holdings)}
-            error={error}
           />
         </>
       )}

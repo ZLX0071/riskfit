@@ -15,12 +15,11 @@ interface Props {
   onAmount: (symbol: string, amount: string) => void;
   onManualAdd: (symbol: string) => string | null;
   onSubmit: () => void;
-  error: string | null;
 }
 
 const markets = { HK: "港股", US: "美股", CRYPTO: "加密资产" };
 
-export default function PositionEditor({ holdings, onToggle, onAmount, onManualAdd, onSubmit, error }: Props) {
+export default function PositionEditor({ holdings, onToggle, onAmount, onManualAdd, onSubmit }: Props) {
   const selected = new Set(holdings.map(h => h.symbol));
   const result = normalizePositions(holdings);
   const [code, setCode] = useState("");
@@ -78,7 +77,6 @@ export default function PositionEditor({ holdings, onToggle, onAmount, onManualA
           ))}
         </div>
         {full && <p className="mb-3 text-sm">已达上限，移除后可更换资产。</p>}
-        {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         <button className="primary w-full" onClick={onSubmit} disabled={!result.ok}>开始体检 →</button>
         <p className="mt-3 text-center text-sm text-slate-600" aria-live="polite">
           {result.ok ? "本报告为风险教育内容，不构成投资建议" : result.error}

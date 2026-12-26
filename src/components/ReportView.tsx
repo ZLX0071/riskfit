@@ -1,6 +1,8 @@
 "use client";
 
 import type { AiReport, EngineOutput } from "@/lib/types";
+import ScenarioComparison from "./ScenarioComparison";
+import { modeLabel, type Baseline } from "./scenario-baseline";
 import Heatmap from "./Heatmap";
 import { track } from "@/lib/analytics";
 import { useRef, useState } from "react";
@@ -13,9 +15,12 @@ const usd = (x: number) => `$${x.toLocaleString("en-US", { maximumFractionDigits
 interface Props {
   engine: EngineOutput;
   ai: AiReport;
+  baseline: Baseline | null;
+  onCompare: () => void;
+  onClear: () => void;
 }
 
-export default function ReportView({ engine, ai }: Props) {
+export default function ReportView({ engine, ai, baseline, onCompare, onClear }: Props) {
   const m = engine.metrics;
   const dialog = useRef<HTMLDialogElement>(null);
   const [qr, setQr] = useState("");
@@ -39,10 +44,35 @@ export default function ReportView({ engine, ai }: Props) {
         {qr ? <ShareCard card={card} qr={qr} /> : <p role="status">{failed ? "生成失败，请关闭重试" : "正在生成卡片…"}</p>}
         <button className="mt-4 w-full py-2 text-emerald-800" onClick={() => dialog.current?.close()}>关闭</button>
       </dialog>
-      <p className="text-sm text-slate-600">{engine.correlation.symbols.join(" · ")} ｜ {engine.dataMode === "snapshot" ? "含内置快照，仅作演示" : engine.dataMode === "cache" ? "含缓存行情" : "在线行情"}</p>
-      {engine.sample && <p className="text-sm text-slate-600">
-        组合样本区间 {engine.sample.start} 至 {engine.sample.end} · {engine.sample.returns} 个日收益样本
-      </p>}
+      <header>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold text-slate-900">组合风险报告</h1>
+          <span className={`rounded-lg px-3 py-1 text-sm font-medium ${engine.dataMode === "snapshot"
+            ? "bg-amber-100 text-amber-950" : "bg-emerald-100 text-emerald-950"}`}>
+            {modeLabel[engine.dataMode]}
+          </span>
+        </div>
+        <p className="mt-2 font-mono text-sm text-slate-700">{engine.correlation.symbols.join(" · ")}</p>
+        {engine.sample && <p className="mt-2 text-sm leading-6 text-slate-700">
+          组合样本区间 <span className="inline-block">{engine.sample.start} 至 {engine.sample.end}</span>{" "}
+          <span className="inline-block">{engine.sample.returns} 个日收益样本</span>
+        </p>}
+        <details className="mt-1 text-sm leading-6 text-slate-700"
+          onToggle={e => { if (e.currentTarget.open) track("ai_disclosure_open"); }}>
+          <summary className="w-fit py-2 font-medium text-emerald-800">行情来源与解读方式</summary>
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+            <p>股票和指数行情来自 Yahoo Finance，加密资产行情来自 Binance。组合使用各持仓能对齐的日期，基准和压力情景有各自的取数区间。</p>
+            <p>{engine.dataMode === "snapshot"
+              ? "本次计算至少有一项使用了内置历史快照，可能涉及持仓、基准或压力情景。结果仅用于演示，不代表最新行情。"
+              : engine.dataMode === "cache"
+                ? "本次计算包含先前取得的缓存行情，最新报价可能尚未反映在报告中。"
+                : "本次计算使用在线取得的日线行情。样本截止日以可对齐的数据为准。"}</p>
+            <p>{ai.source === "llm"
+              ? "计算引擎生成指标，模型撰写本次解读。请以指标和评分明细为准。"
+              : "计算引擎生成指标，本次解读使用内置规则。公开网页版不调用 AI 模型。"}</p>
+          </div>
+        </details>
+      </header>
 
       {/* 体质分 */}
       <section className="score rounded-2xl p-5 sm:p-7">
@@ -59,15 +89,20 @@ export default function ReportView({ engine, ai }: Props) {
           </button>
         </div>
         <p className="mt-3 text-slate-600">{ai.summary}</p>
-        <p className="mt-2 text-xs text-slate-400">分数越高，风险越高 · 下方可查看评分明细</p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/20 pt-3 text-sm">
+          <p>分数越高，风险越高。评分不代表亏损概率。</p>
+          <a className="py-1 font-semibold text-emerald-100 underline underline-offset-4" href="#scenarios">
+            {baseline ? "查看两组情景对比 ↓" : "查看压力情景 ↓"}
+          </a>
+        </div>
       </section>
 
       {/* 指标卡 */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard title="年化波动率" value={pct(m.annualVol)} hint="收益的波动幅度，越高越颠簸" />
-        <MetricCard title="最大回撤" value={pct(m.maxDrawdown)} hint="窗口内从峰值跌到谷底的幅度" />
+        <MetricCard title="年化波动率" value={pct(m.annualVol)} hint="反映日收益的起伏程度，上涨和下跌都会增加波动。" />
+        <MetricCard title="最大回撤" value={pct(m.maxDrawdown)} hint="样本期内，从此前高点到随后低点的最大跌幅。" />
         <MetricCard title="VaR（95%，单日）" value={pct(m.var95Pct)} hint={`历史亏损阈值约 ${usd(m.var95Usd)}，实际损失可能更高`} />
-        <MetricCard title="持仓集中度" value={pct(m.topWeight)} hint={`第一大持仓占比 · HHI ${m.hhi.toFixed(3)}`} />
+        <MetricCard title="持仓集中度" value={pct(m.topWeight)} hint={`最大一项的市值占比 · HHI ${m.hhi.toFixed(3)}`} />
       </section>
       <p className="text-sm text-slate-500">
         基准对照：组合波动率 ≈ 恒生指数的 <b>{m.benchmarkVolMultiple.hsi.toFixed(2)}×</b>
@@ -76,6 +111,7 @@ export default function ReportView({ engine, ai }: Props) {
 
       <details className="panel">
         <summary className="cursor-pointer font-semibold">评分明细与权重</summary>
+        <p className="mt-3 text-sm leading-6 text-slate-700">先把各项原始值换成单项风险分，再按权重加总。相关性越高，持仓越容易同向变动。集中度一项按最大持仓占比计分，HHI 另用于观察整体集中程度。</p>
         <table className="mt-4 w-full text-right text-sm">
           <thead><tr><th className="text-left">指标</th><th>原始值</th><th>单项分</th><th>权重</th></tr></thead>
           <tbody>{engine.score.detail.map(d => (
@@ -88,19 +124,7 @@ export default function ReportView({ engine, ai }: Props) {
         </table>
       </details>
 
-      {/* 压力情景 */}
-      <section>
-        <h2 className="text-lg font-semibold text-slate-900">压力情景 · 估算损失</h2>
-        <div className="mt-3 grid gap-4 sm:grid-cols-3">
-          {engine.scenarios.map((s) => (
-            <div key={s.name} className="rounded-2xl border border-red-100 bg-red-50 p-5">
-              <p className="text-sm font-medium text-red-700">{s.name}</p>
-              <p className="mt-2 text-2xl font-bold text-red-600">{pct(s.lossPct)}</p>
-              <p className="text-sm text-red-500">≈ {usd(s.lossUsd)}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <ScenarioComparison scenarios={engine.scenarios} baseline={baseline} onCompare={onCompare} onClear={onClear} />
 
       {/* 相关性 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -110,12 +134,12 @@ export default function ReportView({ engine, ai }: Props) {
         </div>
       </section>
 
-      {/* AI 报告 */}
+      {/* 风险解读 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-900">风险解读</h2>
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-500">
-            {ai.source === "llm" ? "AI 撰写 · 数字已校验" : "规则模板"}
+            {ai.source === "llm" ? "AI 撰写 · 数字已校验" : "内置规则"}
           </span>
         </div>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-slate-700">
@@ -133,31 +157,13 @@ export default function ReportView({ engine, ai }: Props) {
         </ul>
       </section>
 
-      {/* 方法论脚注 */}
-      <section className="rounded-2xl bg-slate-100 p-5 text-xs leading-relaxed text-slate-500">
-        <p className="font-semibold text-slate-600">方法论与局限</p>
-        <p className="mt-1">
-          波动率＝对齐日收益标准差年化（含股票组合 √252，纯加密组合 √365）；VaR(95%)＝历史模拟法，取组合日收益 5% 分位；
-          相关性＝皮尔逊相关矩阵；压力情景借用真实历史窗口：2008 级股灾（2007-10~2009-03）、2022 币灾（2022 全年）、
-          主导资产腰斩（最大持仓 -50%，其余按相关性×波动率比联动）。局限：缺少 2008 数据的资产，按规则直接套用其 2022 真实收益；
-          线性联动是简化假设；历史表现不代表未来。
-        </p>
-
-      </section>
-
-      {/* AI 声明区 */}
-      <details
-        className="rounded-2xl border border-slate-200 bg-white px-5 py-4"
-        onToggle={(e) => {
-          if ((e.target as HTMLDetailsElement).open) track("ai_disclosure_open");
-        }}
-      >
-        <summary className="cursor-pointer text-sm font-medium text-slate-600">AI 与数据来源声明</summary>
-        <div className="mt-3 space-y-2 text-sm text-slate-600">
-          <p>股票和指数来自 Yahoo Finance，加密资产来自 Binance。行情不可用时使用内置快照。数字由计算引擎产生，AI 仅负责解释。</p>
-          <p>
-            系统核对 AI 文本中的数字，校验失败时可回退到规则模板。请以指标和评分明细为准。
-          </p>
+      <details className="panel text-sm leading-6 text-slate-700">
+        <summary className="font-semibold">指标算法与局限</summary>
+        <div className="mt-3 space-y-2">
+          <p>年化波动率取对齐后日收益的标准差，含股票的组合乘以 √252，纯加密资产组合乘以 √365。</p>
+          <p>单日 VaR 使用历史日收益的 5% 分位估计损失阈值，极端行情下损失可能更大。</p>
+          <p>相关性采用皮尔逊相关系数。HHI 是各项持仓权重的平方和，数值越大，持仓越集中。</p>
+          <p>情景假设见各项下的“如何估算”。历史表现不代表未来。</p>
         </div>
       </details>
       <p className="text-center text-sm text-slate-600">本报告为风险教育内容，不构成投资建议。</p>
@@ -170,7 +176,7 @@ function MetricCard({ title, value, hint }: { title: string; value: string; hint
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <p className="text-sm text-slate-500">{title}</p>
       <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
-      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{hint}</p>
+      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{hint}</p>
     </div>
   );
 }
