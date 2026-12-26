@@ -22,7 +22,22 @@ const RING_SIZE = 100;
 let ring: TrackedEvent[] = [];
 let anonId: string | null = null;
 
-const SENSITIVE_KEY = /amount|usd|balance|portfolioValue/i;
+// Only accept the metrics emitted at each call site. No free-form text, URLs,
+// position objects or caller-defined keys reach logs, the queue or analytics.
+function eventProps(event: EventName, props: Record<string, unknown>) {
+  const clean: Record<string, unknown> = {};
+  const { positions, hasCrypto, score, ms, stage } = props;
+  if ((event === "portfolio_submitted" || event === "share_card_open")
+    && typeof positions === "number" && Number.isInteger(positions) && positions >= 2 && positions <= 8) {
+    clean.positions = positions;
+  }
+  if (event === "portfolio_submitted" && typeof hasCrypto === "boolean") clean.hasCrypto = hasCrypto;
+  if ((event === "report_completed" || event === "share_card_open")
+    && typeof score === "number" && score >= 1 && score <= 10) clean.score = score;
+  if (event === "report_completed" && typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0) clean.ms = ms;
+  if (event === "report_failed" && stage === "request") clean.stage = stage;
+  return clean;
+}
 
 /** 落库分发器：生产环境由 Vercel Analytics 承载，测试可注入 mock。 */
 type Dispatcher = (event: EventName, props: Record<string, unknown>) => void;
@@ -67,10 +82,7 @@ export function getAnonId(): string {
 }
 
 export function track(event: EventName, props: Record<string, unknown> = {}): void {
-  const clean: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(props)) {
-    if (!SENSITIVE_KEY.test(k) && (typeof v === "boolean" || typeof v === "number" || typeof v === "string")) clean[k] = v;
-  }
+  const clean = eventProps(event, props);
   ring.push({ event, props: clean, anonId: getAnonId(), ts: Date.now() });
   if (ring.length > RING_SIZE) ring.shift();
   (dispatcher ?? defaultDispatcher)(event, clean);

@@ -39,3 +39,17 @@ main .text-2xl { overflow-wrap: anywhere; }
 
 .hero :focus-visible, .score :focus-visible { outline-color: #fff1a8; }
 .hero > svg { mask-image: linear-gradient(to right, transparent, #000 85%); }
+
+/* Printing a share card must exclude the underlying private report, even
+   when the browser omits background colors from the PDF. */
+@media print {
+  body:has(.share-dialog[open]) *:not(:has(.share-dialog[open]), .share-dialog, .share-dialog *) {
+    display: none !important;
+  }
+  .share-dialog[open] {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .share-dialog::backdrop { background: white; }
+}

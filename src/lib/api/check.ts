@@ -6,7 +6,8 @@ import { normalizePositions } from "./positions";
 import { gatherEngineInputs, type ResolveFn } from "./engine-inputs";
 import { resolveSeries as defaultResolver } from "@/lib/data/resolver";
 import { composeFromSeries } from "@/lib/engine";
-import { generateReport as defaultGenerate } from "@/lib/ai/generate";
+import { templateReport } from "@/lib/ai/fallback";
+import { buildCardData } from "@/lib/share-card";
 import type { RateLimiter, DailyBudget } from "@/lib/security/guard";
 
 export interface CheckDeps {
@@ -15,6 +16,7 @@ export interface CheckDeps {
   generateReport: (engine: EngineOutput, opts?: { forceTemplate?: boolean }) => Promise<AiReport>;
   /** 滥用防护（生产注入，测试可跳过）：每 IP 限流 + AI 日预算。 */
   limiter?: RateLimiter;
+  cardOnly?: boolean;
   aiBudget?: Pick<DailyBudget, "spend">;
   ip?: string;
 }
@@ -27,7 +29,7 @@ export async function handleCheck(
   deps: CheckDeps = {
     resolveSeries: defaultResolver,
     compose: composeFromSeries,
-    generateReport: defaultGenerate,
+    generateReport: async engine => templateReport(engine),
   },
 ): Promise<Response> {
   // 滥用防护第一层：每 IP 限流（2 次/分钟、6 次/小时）
@@ -61,6 +63,8 @@ export async function handleCheck(
     return json({ error: "行情数据不足，无法计算组合风险，请稍后再试" }, 502);
   }
   engine.dataMode = inputs.dataMode;
+  // Legacy shared cards need no narrative, monetary values or model budget.
+  if (deps.cardOnly) return json(buildCardData(engine), 200);
 
   // 滥用防护第二层：AI 日预算——超出当日额度自动切模板，站点不停、只停花钱的部分
   const forceTemplate = deps.aiBudget ? !deps.aiBudget.spend() : false;

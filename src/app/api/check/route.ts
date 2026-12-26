@@ -53,7 +53,8 @@ export async function POST(req: Request) {
     });
   }
   const offline = process.env.RISKFIT_OFFLINE === "1";
-  const localAI = allowLocalInference(req);
+  const cardOnly = (body as { view?: unknown } | null)?.view === "card";
+  const localAI = !cardOnly && allowLocalInference(req);
   const result = await handleCheck(body as { positions?: { symbol?: string; amountUsd?: number }[] }, {
     resolveSeries: offline ? async (asset, window) => {
       const series = loadSnapshot(asset.symbol, window);
@@ -61,6 +62,7 @@ export async function POST(req: Request) {
       return { series, mode: "snapshot" };
     } : resolveSeries,
     compose: composeFromSeries,
+    cardOnly,
     generateReport: localAI ? generateReport : async engine => templateReport(engine),
     limiter: offline ? undefined : limiter,
     aiBudget: localAI ? aiBudget : undefined,

@@ -40,9 +40,9 @@ export default function ReportView({ engine, ai, baseline, onCompare, onClear }:
 
   return (
     <div className="space-y-6">
-      <dialog ref={dialog} aria-label="分享卡片" className="m-auto w-96 max-w-[94vw] rounded-3xl p-4 backdrop:bg-slate-950/60">
+      <dialog ref={dialog} aria-label="分享卡片" className="m-auto w-96 max-w-[94vw] rounded-3xl p-4 share-dialog backdrop:bg-slate-950">
         {qr ? <ShareCard card={card} qr={qr} /> : <p role="status">{failed ? "生成失败，请关闭重试" : "正在生成卡片…"}</p>}
-        <button className="mt-4 w-full py-2 text-emerald-800" onClick={() => dialog.current?.close()}>关闭</button>
+        <button className="mt-4 w-full py-2 text-emerald-800 print:hidden" onClick={() => dialog.current?.close()}>关闭</button>
       </dialog>
       <header>
         <div className="flex flex-wrap items-center gap-3">
